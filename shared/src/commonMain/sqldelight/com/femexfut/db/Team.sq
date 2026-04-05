@@ -1,0 +1,53 @@
+CREATE TABLE IF NOT EXISTS TeamEntity (
+    id TEXT NOT NULL PRIMARY KEY,
+    tenant_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    short_name TEXT,
+    logo_url TEXT,
+    colors TEXT NOT NULL DEFAULT '{}',
+    delegate_id TEXT,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    sync_version INTEGER NOT NULL DEFAULT 1,
+    sync_status TEXT NOT NULL DEFAULT 'SYNCED',
+    last_modified_at TEXT NOT NULL,
+    last_modified_by TEXT,
+    is_deleted INTEGER NOT NULL DEFAULT 0
+);
+
+getTeamsByTenant:
+SELECT * FROM TeamEntity
+WHERE tenant_id = ? AND is_deleted = 0
+ORDER BY name ASC;
+
+getTeamById:
+SELECT * FROM TeamEntity
+WHERE id = ? AND is_deleted = 0;
+
+insertTeam:
+INSERT OR REPLACE INTO TeamEntity(
+    id, tenant_id, name, short_name, logo_url, colors, delegate_id,
+    is_active, created_at, updated_at, sync_version, sync_status,
+    last_modified_at, last_modified_by, is_deleted
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateTeam:
+UPDATE TeamEntity SET
+    name = ?, short_name = ?, logo_url = ?, colors = ?, delegate_id = ?,
+    is_active = ?, updated_at = ?, sync_version = ?, sync_status = 'PENDING',
+    last_modified_at = ?, last_modified_by = ?
+WHERE id = ?;
+
+deleteTeam:
+UPDATE TeamEntity SET is_deleted = 1, sync_status = 'PENDING', updated_at = ?, last_modified_at = ?
+WHERE id = ?;
+
+getPendingSync:
+SELECT * FROM TeamEntity WHERE sync_status = 'PENDING';
+
+markAsSynced:
+UPDATE TeamEntity SET sync_status = 'SYNCED', sync_version = ? WHERE id = ?;
+
+getAllTeams:
+SELECT * FROM TeamEntity WHERE is_deleted = 0 ORDER BY name ASC;
