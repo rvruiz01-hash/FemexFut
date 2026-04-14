@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Minimal Android theme referenced from AndroidManifest.xml.
+      The real UI theming lives in Compose (ui/theme/Theme.kt -> FemexFutTheme),
+      this style only covers the splash / window background before Compose mounts.
+      Using a platform parent avoids pulling in com.google.android.material.
+    -->
+    <style name="Theme.FemexFut" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#2E7D32</item>
+        <item name="android:windowBackground">#F5F5F5</item>
+    </style>
+</resources>
