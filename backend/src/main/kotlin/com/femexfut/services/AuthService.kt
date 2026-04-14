@@ -14,6 +14,22 @@ class AuthService(config: ApplicationConfig) {
     private val jwtConfig = JwtConfig(config)
 
     fun register(request: RegisterRequest): AuthResponse = transaction {
+        // Validate role strictly — reject unknown roles instead of silently defaulting
+        val roleValue = when (request.role.uppercase()) {
+            "SUPER_ADMIN" -> "SUPER_ADMIN"
+            "ADMIN" -> "ADMIN"
+            "REFEREE" -> "REFEREE"
+            "DELEGATE" -> "DELEGATE"
+            "VIEWER" -> "VIEWER"
+            else -> throw IllegalArgumentException("Invalid role: ${request.role}")
+        }
+
+        // Every role except SUPER_ADMIN must belong to a tenant. Without this check,
+        // a registration with no tenantId used to fall through to the seed tenant.
+        if (roleValue != "SUPER_ADMIN" && request.tenantId.isNullOrBlank()) {
+            throw IllegalArgumentException("tenantId is required for role '$roleValue'")
+        }
+
         // Check if email exists
         val existing = Users.selectAll().where { Users.email eq request.email }.firstOrNull()
         if (existing != null) throw IllegalArgumentException("Email already registered")
@@ -23,21 +39,12 @@ class AuthService(config: ApplicationConfig) {
         val now = OffsetDateTime.now()
         val refreshToken = jwtConfig.generateRefreshToken(userId.toString())
 
-        // Map role string to PostgreSQL ENUM
-        val roleValue = when (request.role.uppercase()) {
-            "SUPER_ADMIN" -> "SUPER_ADMIN"
-            "ADMIN" -> "ADMIN"
-            "REFEREE" -> "REFEREE"
-            "DELEGATE" -> "DELEGATE"
-            else -> "VIEWER"
-        }
-
         Users.insert {
             it[id] = userId
             it[tenantId] = request.tenantId?.let { tid -> UUID.fromString(tid) }
             it[email] = request.email
             it[Users.passwordHash] = passwordHash
-            it[role] = roleValue  // Cast to ENUM
+            it[role] = roleValue
             it[name] = request.name
             it[Users.refreshToken] = refreshToken
             it[refreshTokenExpiry] = jwtConfig.getRefreshTokenExpiry().let { d -> OffsetDateTime.ofInstant(d.toInstant(), java.time.ZoneOffset.UTC) }

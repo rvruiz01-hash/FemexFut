@@ -14,15 +14,19 @@ class JwtConfig(config: ApplicationConfig) {
     private val refreshTokenExpiry: Long = config.property("jwt.refreshTokenExpiry").getString().toLong()
 
     fun generateAccessToken(userId: String, tenantId: String?, role: String): String {
-        return JWT.create()
+        val builder = JWT.create()
             .withAudience(audience)
             .withIssuer(issuer)
             .withClaim("userId", userId)
-            .withClaim("tenantId", tenantId ?: "")
             .withClaim("role", role)
             .withClaim("type", "access")
             .withExpiresAt(Date(System.currentTimeMillis() + accessTokenExpiry))
-            .sign(Algorithm.HMAC256(secret))
+        // Omit tenantId claim entirely when absent — never write "" as a sentinel,
+        // because an empty claim is indistinguishable from a missing one to callers.
+        if (!tenantId.isNullOrBlank()) {
+            builder.withClaim("tenantId", tenantId)
+        }
+        return builder.sign(Algorithm.HMAC256(secret))
     }
 
     fun generateRefreshToken(userId: String): String {
