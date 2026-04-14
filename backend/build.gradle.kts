@@ -1,11 +1,14 @@
-val ktorVersion: String by project.extra { property("ktor.version").toString() }
-val exposedVersion: String by project.extra { property("exposed.version").toString() }
-val koinVersion: String by project.extra { property("koin.version").toString() }
+val ktorVersion = "3.0.3"
+val exposedVersion = "0.56.0"
+val koinVersion = "4.0.0"
+val kotlinxSerializationVersion = "1.7.3"
+val kotlinxDatetimeVersion = "0.6.1"
+val kotlinVersion = "2.0.21"
 
 plugins {
     kotlin("jvm")
     kotlin("plugin.serialization")
-    id("io.ktor.plugin") version property("ktor.version").toString()
+    id("io.ktor.plugin") version "3.0.3"
 }
 
 application {
@@ -47,13 +50,13 @@ dependencies {
     implementation("io.insert-koin:koin-logger-slf4j:$koinVersion")
 
     // Kotlinx
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:${property("kotlinx.serialization.version")}")
-    implementation("org.jetbrains.kotlinx:kotlinx-datetime:${property("kotlinx.datetime.version")}")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:$kotlinxSerializationVersion")
+    implementation("org.jetbrains.kotlinx:kotlinx-datetime:$kotlinxDatetimeVersion")
 
     // Logging
     implementation("ch.qos.logback:logback-classic:1.5.12")
 
     // Testing
     testImplementation("io.ktor:ktor-server-test-host:$ktorVersion")
-    testImplementation("org.jetbrains.kotlin:kotlin-test:${property("kotlin.version")}")
+    testImplementation("org.jetbrains.kotlin:kotlin-test:$kotlinVersion")
 }

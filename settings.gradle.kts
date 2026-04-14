@@ -16,5 +16,5 @@ dependencyResolutionManagement {
 rootProject.name = "FemexFut"
 
 include(":backend")
-include(":shared")
-include(":androidApp")
+// include(":shared")     // Requires Android SDK — enable when needed
+// include(":androidApp") // Requires Android SDK — enable when needed
