@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { tournamentsApi } from '../services/api'
 import { useState } from 'react'
-import { Trophy, ChevronDown } from 'lucide-react'
+import { Trophy } from 'lucide-react'
 
 interface Standing {
   teamId: string
@@ -44,7 +44,9 @@ export default function StandingsPage() {
     enabled: !!selectedTournament,
   })
 
-  const activeTournaments = tournaments?.filter(t => t.status === 'ACTIVE' || t.status === 'FINISHED') || []
+  // Handle case when tournaments is not an array
+  const tournamentList = Array.isArray(tournaments) ? tournaments : []
+  const activeTournaments = tournamentList.filter(t => t.status === 'ACTIVE' || t.status === 'FINISHED')
 
   return (
     <div>
