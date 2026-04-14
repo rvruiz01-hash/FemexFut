@@ -14,10 +14,6 @@ import io.ktor.server.routing.*
 fun Route.fixtureRoutes(fixtureService: FixtureService) {
     authenticate("auth-jwt") {
         route("/tournaments/{tournamentId}") {
-            /**
-             * POST /tournaments/:id/generate-fixtures
-             * Generates round-robin fixtures for all teams in the tenant.
-             */
             post("/generate-fixtures") {
                 val tenantId = call.getTenantId()
                 val userId = call.getUserId()
@@ -27,8 +23,8 @@ fun Route.fixtureRoutes(fixtureService: FixtureService) {
 
                 val matches = fixtureService.generateFixtures(
                     tournamentId = tournamentId,
-                    tenantId = tenantId,
-                    userId = userId,
+                    tenantId = tenantId.toString(),
+                    userId = userId.toString(),
                     doubleRound = request.doubleRound
                 )
 
@@ -41,16 +37,12 @@ fun Route.fixtureRoutes(fixtureService: FixtureService) {
                 ))
             }
 
-            /**
-             * GET /tournaments/:id/standings
-             * Returns the current league table for the tournament.
-             */
             get("/standings") {
                 val tenantId = call.getTenantId()
                 val tournamentId = call.parameters["tournamentId"]
                     ?: throw IllegalArgumentException("Tournament ID required")
 
-                val standings = fixtureService.getStandings(tournamentId, tenantId)
+                val standings = fixtureService.getStandings(tournamentId, tenantId.toString())
 
                 call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = standings))
             }

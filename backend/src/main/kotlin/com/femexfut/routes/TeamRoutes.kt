@@ -9,6 +9,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import org.jetbrains.exposed.sql.*
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.plus
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -47,7 +48,7 @@ fun Route.teamRoutes() {
                         it[name] = request.name
                         it[shortName] = request.shortName
                         it[logoUrl] = request.logoUrl
-                        it[colors] = request.colors
+                        it[colors] = request.colors ?: "{}"
                         it[delegateId] = request.delegateId?.let { d -> UUID.fromString(d) }
                         it[createdAt] = now
                         it[updatedAt] = now
@@ -72,12 +73,12 @@ fun Route.teamRoutes() {
                         it[name] = request.name
                         it[shortName] = request.shortName
                         it[logoUrl] = request.logoUrl
-                        it[colors] = request.colors
+                        it[colors] = request.colors ?: "{}"
                         it[delegateId] = request.delegateId?.let { d -> UUID.fromString(d) }
                         it[updatedAt] = now
                         it[lastModifiedAt] = now
                         it[lastModifiedBy] = userId
-                        it[syncVersion] = Teams.syncVersion.plus(1)
+                        it[syncVersion] = Teams.syncVersion + 1L
                     }
                     if (updated == 0) throw NotFoundException("Team not found")
                     Teams.selectAll().where { Teams.id eq teamId }.first().toTeamResponse()

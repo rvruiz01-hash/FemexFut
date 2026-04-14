@@ -74,7 +74,7 @@ fun Route.matchRoutes() {
                         it[playerId] = request.playerId?.let { p -> UUID.fromString(p) }
                         it[teamId] = UUID.fromString(request.teamId)
                         it[minute] = request.minute
-                        it[extraData] = request.extraData
+                        it[extraData] = request.extraData ?: "{}"
                         it[createdAt] = now
                         it[updatedAt] = now
                         it[lastModifiedAt] = now

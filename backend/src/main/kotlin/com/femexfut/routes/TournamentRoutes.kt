@@ -47,10 +47,10 @@ fun Route.tournamentRoutes() {
                         it[Tournaments.tenantId] = tenantId
                         it[seasonId] = request.seasonId?.let { s -> UUID.fromString(s) }
                         it[name] = request.name
-                        it[format] = request.format
+                        it[format] = request.format ?: "LEAGUE"
                         it[startDate] = request.startDate?.let { d -> LocalDate.parse(d) }
                         it[endDate] = request.endDate?.let { d -> LocalDate.parse(d) }
-                        it[rules] = request.rules
+                        it[rules] = request.rules ?: "{}"
                         it[createdAt] = now
                         it[updatedAt] = now
                         it[lastModifiedAt] = now

@@ -9,6 +9,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import org.jetbrains.exposed.sql.*
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.plus
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -76,7 +77,7 @@ fun Route.playerRoutes() {
                         it[updatedAt] = now
                         it[lastModifiedAt] = now
                         it[lastModifiedBy] = userId
-                        it[syncVersion] = Players.syncVersion.plus(1)
+                        it[syncVersion] = Players.syncVersion + 1L
                     }
                     if (updated == 0) throw NotFoundException("Player not found")
                     Players.selectAll().where { Players.id eq playerId }.first().toPlayerResponse()

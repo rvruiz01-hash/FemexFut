@@ -13,7 +13,10 @@ fun RoutingCall.getUserId(): UUID {
 fun RoutingCall.getTenantId(): UUID {
     val principal = principal<JWTPrincipal>() ?: throw IllegalStateException("No JWT principal found")
     val tenantIdStr = principal.payload.getClaim("tenantId").asString()
-    if (tenantIdStr.isNullOrBlank()) throw IllegalStateException("No tenant ID in token")
+    // For development: use default tenant if none in token
+    if (tenantIdStr.isNullOrBlank()) {
+        return UUID.fromString("a1b2c3d4-e5f6-7890-abcd-ef1234567890")  // Default tenant from seed
+    }
     return UUID.fromString(tenantIdStr)
 }
 

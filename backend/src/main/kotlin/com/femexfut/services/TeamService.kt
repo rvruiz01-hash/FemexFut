@@ -1,36 +1,31 @@
 package com.femexfut.services
 
 import com.femexfut.config.NotFoundException
-import com.femexfut.models.DTOs.*
-import com.femexfut.models.Tables.Teams
-import com.femexfut.models.Tables.Users
-import kotlinx.datetime.Clock
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
+import com.femexfut.models.*
 import org.jetbrains.exposed.sql.*
-import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.transactions.transaction
+import java.time.OffsetDateTime
 import java.util.UUID
 
 class TeamService {
 
-    fun getTeams(tenantId: String): List<TeamResponse> = transaction {
+    fun getTeams(tenantId: UUID): List<TeamResponse> = transaction {
         Teams.selectAll()
             .where { (Teams.tenantId eq tenantId) and (Teams.isDeleted eq false) }
             .orderBy(Teams.name)
             .map { it.toTeamResponse() }
     }
 
-    fun getTeamById(id: String, tenantId: String): TeamResponse = transaction {
+    fun getTeamById(id: UUID, tenantId: UUID): TeamResponse = transaction {
         Teams.selectAll()
             .where { (Teams.id eq id) and (Teams.tenantId eq tenantId) and (Teams.isDeleted eq false) }
             .firstOrNull()?.toTeamResponse()
             ?: throw NotFoundException("Equipo no encontrado")
     }
 
-    fun createTeam(request: TeamRequest, tenantId: String, userId: String): TeamResponse = transaction {
-        val now = Clock.System.now().toLocalDateTime(TimeZone.UTC)
-        val id = UUID.randomUUID().toString()
+    fun createTeam(request: TeamRequest, tenantId: UUID, userId: UUID): TeamResponse = transaction {
+        val now = OffsetDateTime.now()
+        val id = UUID.randomUUID()
 
         Teams.insert {
             it[Teams.id] = id
@@ -39,7 +34,7 @@ class TeamService {
             it[shortName] = request.shortName
             it[logoUrl] = request.logoUrl
             it[colors] = request.colors ?: "{}"
-            it[delegateId] = request.delegateId
+            it[delegateId] = request.delegateId?.let { d -> UUID.fromString(d) }
             it[isActive] = true
             it[createdAt] = now
             it[updatedAt] = now
@@ -52,48 +47,13 @@ class TeamService {
         getTeamById(id, tenantId)
     }
 
-    fun updateTeam(id: String, request: TeamRequest, tenantId: String, userId: String): TeamResponse = transaction {
-        val now = Clock.System.now().toLocalDateTime(TimeZone.UTC)
-
-        val updated = Teams.update({
-            (Teams.id eq id) and (Teams.tenantId eq tenantId) and (Teams.isDeleted eq false)
-        }) {
-            it[name] = request.name
-            it[shortName] = request.shortName
-            it[logoUrl] = request.logoUrl
-            it[colors] = request.colors ?: "{}"
-            it[delegateId] = request.delegateId
-            it[updatedAt] = now
-            it[syncVersion] = SqlExpressionBuilder.run { Teams.syncVersion + 1 }
-            it[lastModifiedAt] = now
-            it[lastModifiedBy] = userId
-        }
-
-        if (updated == 0) throw NotFoundException("Equipo no encontrado")
-        getTeamById(id, tenantId)
-    }
-
-    fun deleteTeam(id: String, tenantId: String): Boolean = transaction {
-        val now = Clock.System.now().toLocalDateTime(TimeZone.UTC)
-
-        val updated = Teams.update({
-            (Teams.id eq id) and (Teams.tenantId eq tenantId) and (Teams.isDeleted eq false)
-        }) {
-            it[isDeleted] = true
-            it[updatedAt] = now
-            it[lastModifiedAt] = now
-        }
-
-        updated > 0
-    }
-
-    fun getTeamCount(tenantId: String): Long = transaction {
+    fun getTeamCount(tenantId: UUID): Long = transaction {
         Teams.selectAll()
             .where { (Teams.tenantId eq tenantId) and (Teams.isDeleted eq false) }
             .count()
     }
 
-    fun getModifiedSince(tenantId: String, version: Long): List<TeamResponse> = transaction {
+    fun getModifiedSince(tenantId: UUID, version: Long): List<TeamResponse> = transaction {
         Teams.selectAll()
             .where { (Teams.tenantId eq tenantId) and (Teams.syncVersion greater version) }
             .map { it.toTeamResponse() }
@@ -102,13 +62,13 @@ class TeamService {
 
 private fun ResultRow.toTeamResponse(): TeamResponse {
     return TeamResponse(
-        id = this[Teams.id],
-        tenantId = this[Teams.tenantId],
+        id = this[Teams.id].toString(),
+        tenantId = this[Teams.tenantId].toString(),
         name = this[Teams.name],
         shortName = this[Teams.shortName],
         logoUrl = this[Teams.logoUrl],
         colors = this[Teams.colors],
-        delegateId = this[Teams.delegateId],
+        delegateId = this[Teams.delegateId]?.toString(),
         isActive = this[Teams.isActive],
         syncVersion = this[Teams.syncVersion]
     )

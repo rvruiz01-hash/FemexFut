@@ -1,6 +1,7 @@
 package com.femexfut.services
 
 import kotlinx.serialization.Serializable
+import java.util.UUID
 
 @Serializable
 data class DashboardStats(
@@ -16,7 +17,7 @@ class DashboardService(
     private val tournamentService: TournamentService,
     private val matchService: MatchService
 ) {
-    fun getStats(tenantId: String): DashboardStats {
+    fun getStats(tenantId: UUID): DashboardStats {
         return DashboardStats(
             teams = teamService.getTeamCount(tenantId),
             players = playerService.getPlayerCount(tenantId),

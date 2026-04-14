@@ -31,7 +31,7 @@ fun Route.syncRoutes(syncService: SyncService = SyncService()) {
                     ?: throw IllegalArgumentException("Missing 'table' parameter")
                 val since = call.request.queryParameters["since"]?.toLongOrNull() ?: 0L
 
-                val result = syncService.pullChanges(table, tenantId, since)
+                val result = syncService.pullChanges(table, tenantId.toString(), since)
                 call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = result))
             }
 
@@ -44,7 +44,7 @@ fun Route.syncRoutes(syncService: SyncService = SyncService()) {
                 val tenantId = call.getTenantId()
                 val body = call.receive<SyncPushBody>()
 
-                val result = syncService.pushChanges(body.table, tenantId, body.operations)
+                val result = syncService.pushChanges(body.table, tenantId.toString(), body.operations)
                 call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = result))
             }
 
@@ -58,7 +58,7 @@ fun Route.syncRoutes(syncService: SyncService = SyncService()) {
                 val tables = listOf("teams", "players", "tournaments", "matches", "match_events")
                 val versions = tables.associateWith { table ->
                     try {
-                        val result = syncService.pullChanges(table, tenantId, Long.MAX_VALUE - 1)
+                        val result = syncService.pullChanges(table, tenantId.toString(), Long.MAX_VALUE - 1)
                         result.latestVersion
                     } catch (_: Exception) { 0L }
                 }

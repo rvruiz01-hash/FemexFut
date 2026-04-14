@@ -23,12 +23,21 @@ class AuthService(config: ApplicationConfig) {
         val now = OffsetDateTime.now()
         val refreshToken = jwtConfig.generateRefreshToken(userId.toString())
 
+        // Map role string to PostgreSQL ENUM
+        val roleValue = when (request.role.uppercase()) {
+            "SUPER_ADMIN" -> "SUPER_ADMIN"
+            "ADMIN" -> "ADMIN"
+            "REFEREE" -> "REFEREE"
+            "DELEGATE" -> "DELEGATE"
+            else -> "VIEWER"
+        }
+
         Users.insert {
             it[id] = userId
             it[tenantId] = request.tenantId?.let { tid -> UUID.fromString(tid) }
             it[email] = request.email
             it[Users.passwordHash] = passwordHash
-            it[role] = request.role
+            it[role] = roleValue  // Cast to ENUM
             it[name] = request.name
             it[Users.refreshToken] = refreshToken
             it[refreshTokenExpiry] = jwtConfig.getRefreshTokenExpiry().let { d -> OffsetDateTime.ofInstant(d.toInstant(), java.time.ZoneOffset.UTC) }
