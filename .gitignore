@@ -46,6 +46,10 @@ DerivedData/
 web-admin/node_modules/
 web-admin/dist/
 web-admin/.env.local
+*.tsbuildinfo
+
+# Build artifacts / scratch
+build_log.txt
 
 # Environment
 .env
