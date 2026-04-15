@@ -15,11 +15,6 @@ import com.femexfut.android.ui.screens.*
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
-// TODO: replace with real tenantId from auth state once LoginScreen wires AuthViewModel.
-// For now we use the seed league UUID so Tournaments/Matches screens can instantiate
-// their ViewModels via Koin without crashing at startup.
-private const val PLACEHOLDER_TENANT_ID = "00000000-0000-0000-0000-000000000001"
-
 sealed class Screen(val route: String, val title: String, val icon: ImageVector) {
     data object Dashboard : Screen("dashboard", "Inicio", Icons.Default.Home)
     data object Teams : Screen("teams", "Equipos", Icons.Default.Shield)
@@ -60,16 +55,20 @@ fun BottomNavBar(navController: NavHostController) {
 }
 
 @Composable
-fun FemexFutNavHost(navController: NavHostController, modifier: Modifier = Modifier) {
+fun FemexFutNavHost(
+    navController: NavHostController,
+    tenantId: String,
+    modifier: Modifier = Modifier
+) {
     NavHost(navController = navController, startDestination = Screen.Dashboard.route, modifier = modifier) {
         composable(Screen.Dashboard.route) { DashboardScreen() }
         composable(Screen.Teams.route) { TeamsScreen() }
         composable(Screen.Players.route) { PlayersScreen() }
         composable(Screen.Tournaments.route) {
-            TournamentsScreen(viewModel = koinViewModel { parametersOf(PLACEHOLDER_TENANT_ID) })
+            TournamentsScreen(viewModel = koinViewModel { parametersOf(tenantId) })
         }
         composable(Screen.Matches.route) {
-            MatchesScreen(viewModel = koinViewModel { parametersOf(PLACEHOLDER_TENANT_ID) })
+            MatchesScreen(viewModel = koinViewModel { parametersOf(tenantId) })
         }
     }
 }

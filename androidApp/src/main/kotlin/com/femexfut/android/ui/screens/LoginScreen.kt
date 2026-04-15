@@ -11,13 +11,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.femexfut.android.ui.viewmodel.AuthViewModel
+import org.koin.androidx.compose.koinViewModel
 
 @Composable
-fun LoginScreen(onLoginSuccess: () -> Unit) {
+fun LoginScreen(
+    viewModel: AuthViewModel = koinViewModel()
+) {
+    val state by viewModel.uiState.collectAsState()
+
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -55,45 +59,68 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
                     )
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    errorMessage?.let {
-                        Text(text = it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    state.error?.let { errorMsg ->
+                        Text(
+                            text = errorMsg,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    // Warn SUPER_ADMIN they can't use this app (logged in but no tenant)
+                    if (state.isAuthenticated && state.tenantId == null) {
+                        Text(
+                            text = "Este usuario no pertenece a ninguna liga. La app requiere un usuario asociado a una liga.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TextButton(onClick = { viewModel.logout() }) {
+                            Text("Cerrar sesion")
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
 
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it },
+                        onValueChange = {
+                            email = it
+                            if (state.error != null) viewModel.clearError()
+                        },
                         label = { Text("Correo electronico") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        enabled = !state.isLoading
                     )
                     Spacer(modifier = Modifier.height(16.dp))
 
                     OutlinedTextField(
                         value = password,
-                        onValueChange = { password = it },
+                        onValueChange = {
+                            password = it
+                            if (state.error != null) viewModel.clearError()
+                        },
                         label = { Text("Contrasena") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        enabled = !state.isLoading
                     )
                     Spacer(modifier = Modifier.height(24.dp))
 
                     Button(
-                        onClick = {
-                            isLoading = true
-                            // TODO: Connect to AuthApi from shared module
-                            onLoginSuccess()
-                        },
+                        onClick = { viewModel.login(email.trim(), password) },
                         modifier = Modifier.fillMaxWidth().height(50.dp),
-                        enabled = !isLoading && email.isNotBlank() && password.isNotBlank()
+                        enabled = !state.isLoading && email.isNotBlank() && password.isNotBlank()
                     ) {
-                        if (isLoading) {
+                        if (state.isLoading) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
                             )
                         } else {
                             Text("Entrar", fontSize = 16.sp)
