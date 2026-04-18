@@ -21,7 +21,7 @@ val appModule = module {
     // ViewModels
     viewModel { AuthViewModel(get(), get()) }
     viewModel { params -> TeamsViewModel(get(), tenantId = params.get()) }
-    viewModel { params -> PlayersViewModel(get(), tenantId = params.get()) }
+    viewModel { params -> PlayersViewModel(get(), get(), tenantId = params.get()) }
     viewModel { params -> TournamentsViewModel(get(), tenantId = params.get()) }
     viewModel { params -> MatchesViewModel(get(), tenantId = params.get()) }
     viewModel { SyncViewModel(get(), get()) }

@@ -65,7 +65,9 @@ fun FemexFutNavHost(
         composable(Screen.Teams.route) {
             TeamsScreen(viewModel = koinViewModel { parametersOf(tenantId) })
         }
-        composable(Screen.Players.route) { PlayersScreen() }
+        composable(Screen.Players.route) {
+            PlayersScreen(viewModel = koinViewModel { parametersOf(tenantId) })
+        }
         composable(Screen.Tournaments.route) {
             TournamentsScreen(viewModel = koinViewModel { parametersOf(tenantId) })
         }

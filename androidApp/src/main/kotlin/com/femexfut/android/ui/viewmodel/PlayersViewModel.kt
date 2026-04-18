@@ -3,16 +3,21 @@ package com.femexfut.android.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.femexfut.data.repository.PlayerRepository
+import com.femexfut.data.repository.TeamRepository
 import com.femexfut.domain.entities.Player
 import com.femexfut.domain.entities.PlayerPosition
-import com.femexfut.domain.entities.SyncStatus
+import com.femexfut.domain.entities.Team
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 data class PlayersUiState(
     val players: List<Player> = emptyList(),
+    /** Available teams used to populate the team selector in the create dialog. */
+    val teams: List<Team> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
     val selectedTeamId: String? = null,
@@ -21,42 +26,64 @@ data class PlayersUiState(
 
 class PlayersViewModel(
     private val playerRepository: PlayerRepository,
+    private val teamRepository: TeamRepository,
     private val tenantId: String
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PlayersUiState(isLoading = true))
     val uiState: StateFlow<PlayersUiState> = _uiState.asStateFlow()
 
+    /**
+     * Holds the current player-loading job so [filterByTeam] can cancel the
+     * previous flow before starting a new one (otherwise both keep emitting
+     * and the UI flickers between filtered and unfiltered lists).
+     */
+    private var playersJob: Job? = null
+
     init {
-        loadPlayers()
+        loadTeams()
+        loadPlayers(teamId = null)
     }
 
-    private fun loadPlayers() {
+    private fun loadTeams() {
         viewModelScope.launch {
-            playerRepository.getPlayersByTenant(tenantId).collect { players ->
-                _uiState.value = _uiState.value.copy(
-                    players = players,
-                    isLoading = false
-                )
-            }
+            teamRepository.getTeams(tenantId)
+                .catch { /* errors already surface via the players flow */ }
+                .collect { teams ->
+                    _uiState.value = _uiState.value.copy(teams = teams)
+                }
         }
     }
 
-    fun filterByTeam(teamId: String?) {
-        _uiState.value = _uiState.value.copy(selectedTeamId = teamId, isLoading = true)
-        viewModelScope.launch {
+    private fun loadPlayers(teamId: String?) {
+        playersJob?.cancel()
+        _uiState.value = _uiState.value.copy(isLoading = true)
+        playersJob = viewModelScope.launch {
             val flow = if (teamId != null) {
                 playerRepository.getPlayersByTeam(teamId)
             } else {
                 playerRepository.getPlayersByTenant(tenantId)
             }
-            flow.collect { players ->
-                _uiState.value = _uiState.value.copy(
-                    players = players,
-                    isLoading = false
-                )
-            }
+            flow
+                .catch { e ->
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = e.message ?: "Error al cargar jugadores"
+                    )
+                }
+                .collect { players ->
+                    _uiState.value = _uiState.value.copy(
+                        players = players,
+                        isLoading = false,
+                        error = null
+                    )
+                }
         }
+    }
+
+    fun filterByTeam(teamId: String?) {
+        _uiState.value = _uiState.value.copy(selectedTeamId = teamId)
+        loadPlayers(teamId)
     }
 
     fun createPlayer(
@@ -68,17 +95,13 @@ class PlayersViewModel(
     ) {
         viewModelScope.launch {
             try {
-                val player = Player(
-                    id = generateId(),
-                    tenantId = tenantId,
+                playerRepository.createPlayer(
                     teamId = teamId,
                     name = name,
-                    jerseyNumber = jerseyNumber,
                     position = position,
-                    curp = curp,
-                    syncStatus = SyncStatus.PENDING
+                    jerseyNumber = jerseyNumber,
+                    curp = curp
                 )
-                playerRepository.insertPlayer(player)
                 _uiState.value = _uiState.value.copy(showCreateDialog = false)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = e.message)
@@ -104,10 +127,5 @@ class PlayersViewModel(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
-    }
-
-    private fun generateId(): String {
-        val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-        return (1..24).map { chars.random() }.joinToString("")
     }
 }
