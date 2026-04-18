@@ -1,5 +1,6 @@
 package com.femexfut.config
 
+import com.femexfut.models.ApiResponse
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
@@ -25,20 +26,35 @@ fun Application.configureSerialization() {
 fun Application.configureStatusPages() {
     install(StatusPages) {
         exception<IllegalArgumentException> { call, cause ->
-            call.respond(HttpStatusCode.BadRequest, mapOf("error" to (cause.message ?: "Bad request")))
+            call.respond(
+                HttpStatusCode.BadRequest,
+                ApiResponse<String>(success = false, error = cause.message ?: "Bad request")
+            )
         }
         exception<AuthenticationException> { call, cause ->
-            call.respond(HttpStatusCode.Unauthorized, mapOf("error" to (cause.message ?: "Unauthorized")))
+            call.respond(
+                HttpStatusCode.Unauthorized,
+                ApiResponse<String>(success = false, error = cause.message ?: "Unauthorized")
+            )
         }
         exception<AuthorizationException> { call, cause ->
-            call.respond(HttpStatusCode.Forbidden, mapOf("error" to (cause.message ?: "Forbidden")))
+            call.respond(
+                HttpStatusCode.Forbidden,
+                ApiResponse<String>(success = false, error = cause.message ?: "Forbidden")
+            )
         }
         exception<NotFoundException> { call, cause ->
-            call.respond(HttpStatusCode.NotFound, mapOf("error" to (cause.message ?: "Not found")))
+            call.respond(
+                HttpStatusCode.NotFound,
+                ApiResponse<String>(success = false, error = cause.message ?: "Not found")
+            )
         }
         exception<Throwable> { call, cause ->
             call.application.log.error("Unhandled error", cause)
-            call.respond(HttpStatusCode.InternalServerError, mapOf("error" to "Internal server error"))
+            call.respond(
+                HttpStatusCode.InternalServerError,
+                ApiResponse<String>(success = false, error = "Internal server error")
+            )
         }
     }
 }
@@ -58,7 +74,10 @@ fun Application.configureAuth(config: ApplicationConfig) {
                 } else null
             }
             challenge { _, _ ->
-                call.respond(HttpStatusCode.Unauthorized, mapOf("error" to "Token is not valid or has expired"))
+                call.respond(
+                    HttpStatusCode.Unauthorized,
+                    ApiResponse<String>(success = false, error = "Token is not valid or has expired")
+                )
             }
         }
     }
