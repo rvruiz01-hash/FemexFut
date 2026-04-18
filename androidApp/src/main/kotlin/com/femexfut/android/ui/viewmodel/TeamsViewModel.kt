@@ -3,11 +3,11 @@ package com.femexfut.android.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.femexfut.data.repository.TeamRepository
-import com.femexfut.domain.entities.SyncStatus
 import com.femexfut.domain.entities.Team
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 data class TeamsUiState(
@@ -31,27 +31,31 @@ class TeamsViewModel(
 
     private fun loadTeams() {
         viewModelScope.launch {
-            teamRepository.getTeams(tenantId).collect { teams ->
-                _uiState.value = _uiState.value.copy(
-                    teams = teams,
-                    isLoading = false
-                )
-            }
+            teamRepository.getTeams(tenantId)
+                .catch { e ->
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = e.message ?: "Error al cargar equipos"
+                    )
+                }
+                .collect { teams ->
+                    _uiState.value = _uiState.value.copy(
+                        teams = teams,
+                        isLoading = false,
+                        error = null
+                    )
+                }
         }
     }
 
     fun createTeam(name: String, shortName: String?, colors: String) {
         viewModelScope.launch {
             try {
-                val team = Team(
-                    id = generateId(),
-                    tenantId = tenantId,
+                teamRepository.createTeam(
                     name = name,
                     shortName = shortName,
-                    colors = colors,
-                    syncStatus = SyncStatus.PENDING
+                    colors = colors
                 )
-                teamRepository.insertTeam(team)
                 _uiState.value = _uiState.value.copy(showCreateDialog = false)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = e.message)
@@ -87,10 +91,5 @@ class TeamsViewModel(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
-    }
-
-    private fun generateId(): String {
-        val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-        return (1..24).map { chars.random() }.joinToString("")
     }
 }

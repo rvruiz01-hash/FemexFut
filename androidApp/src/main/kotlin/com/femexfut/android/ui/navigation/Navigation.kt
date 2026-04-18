@@ -62,7 +62,9 @@ fun FemexFutNavHost(
 ) {
     NavHost(navController = navController, startDestination = Screen.Dashboard.route, modifier = modifier) {
         composable(Screen.Dashboard.route) { DashboardScreen() }
-        composable(Screen.Teams.route) { TeamsScreen() }
+        composable(Screen.Teams.route) {
+            TeamsScreen(viewModel = koinViewModel { parametersOf(tenantId) })
+        }
         composable(Screen.Players.route) { PlayersScreen() }
         composable(Screen.Tournaments.route) {
             TournamentsScreen(viewModel = koinViewModel { parametersOf(tenantId) })
