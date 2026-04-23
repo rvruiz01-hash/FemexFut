@@ -3,12 +3,12 @@ package com.femexfut.android.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.femexfut.data.repository.TournamentRepository
-import com.femexfut.domain.entities.SyncStatus
 import com.femexfut.domain.entities.Tournament
 import com.femexfut.domain.entities.TournamentFormat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 data class TournamentsUiState(
@@ -32,33 +32,37 @@ class TournamentsViewModel(
 
     private fun loadTournaments() {
         viewModelScope.launch {
-            tournamentRepository.getTournaments(tenantId).collect { tournaments ->
-                _uiState.value = _uiState.value.copy(
-                    tournaments = tournaments,
-                    isLoading = false
-                )
-            }
+            tournamentRepository.getTournaments(tenantId)
+                .catch { e ->
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = e.message ?: "Error loading tournaments"
+                    )
+                }
+                .collect { tournaments ->
+                    _uiState.value = _uiState.value.copy(
+                        tournaments = tournaments,
+                        isLoading = false,
+                        error = null
+                    )
+                }
         }
     }
 
     fun createTournament(
         name: String,
         format: TournamentFormat,
-        startDate: String?,
-        endDate: String?
+        startDate: String? = null,
+        endDate: String? = null
     ) {
         viewModelScope.launch {
             try {
-                val tournament = Tournament(
-                    id = generateId(),
-                    tenantId = tenantId,
+                tournamentRepository.createTournament(
                     name = name,
                     format = format,
                     startDate = startDate,
-                    endDate = endDate,
-                    syncStatus = SyncStatus.PENDING
+                    endDate = endDate
                 )
-                tournamentRepository.insertTournament(tournament)
                 _uiState.value = _uiState.value.copy(showCreateDialog = false)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = e.message)
@@ -84,10 +88,5 @@ class TournamentsViewModel(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
-    }
-
-    private fun generateId(): String {
-        val chars = "abcdefghijklmnopqrstuvwxyz0123456789"
-        return (1..24).map { chars.random() }.joinToString("")
     }
 }

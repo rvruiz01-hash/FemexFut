@@ -74,5 +74,6 @@ private fun ResultRow.toTournamentResponse() = TournamentResponse(
     seasonId = this[Tournaments.seasonId]?.toString(),
     startDate = this[Tournaments.startDate]?.toString(),
     endDate = this[Tournaments.endDate]?.toString(),
-    rules = this[Tournaments.rules]
+    rules = this[Tournaments.rules],
+    syncVersion = this[Tournaments.syncVersion]
 )

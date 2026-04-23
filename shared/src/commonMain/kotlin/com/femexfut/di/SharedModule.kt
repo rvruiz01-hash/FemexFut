@@ -3,6 +3,7 @@ package com.femexfut.di
 import com.femexfut.data.local.DatabaseDriverFactory
 import com.femexfut.data.local.PlayerLocalDataSource
 import com.femexfut.data.local.TeamLocalDataSource
+import com.femexfut.data.local.TournamentLocalDataSource
 import com.femexfut.data.repository.MatchRepository
 import com.femexfut.data.repository.PlayerRepository
 import com.femexfut.data.repository.TeamRepository
@@ -17,6 +18,7 @@ import com.femexfut.network.AuthApi
 import com.femexfut.network.PlayerApi
 import com.femexfut.network.SyncApi
 import com.femexfut.network.TeamApi
+import com.femexfut.network.TournamentApi
 import com.femexfut.sync.SyncManager
 import org.koin.dsl.module
 
@@ -28,6 +30,7 @@ val sharedModule = module {
     // Local data sources (Phase 2 offline-first cache; not active yet)
     single { TeamLocalDataSource(get()) }
     single { PlayerLocalDataSource(get()) }
+    single { TournamentLocalDataSource(get()) }
 
     // Network
     single { ApiClient(tokenProvider = get()) }
@@ -35,8 +38,9 @@ val sharedModule = module {
     single { SyncApi(get()) }
     single { TeamApi(get()) }
     single { PlayerApi(get()) }
+    single { TournamentApi(get()) }
 
-    // Repositories — Phase 1: Team and Player use HTTP only; Tournament and
+    // Repositories — Phase 1: Team, Player and Tournament use HTTP only;
     // Match still on SQLDelight pending the same migration.
     single<TeamRepository> { TeamRepositoryImpl(get()) }
     single<PlayerRepository> { PlayerRepositoryImpl(get()) }
