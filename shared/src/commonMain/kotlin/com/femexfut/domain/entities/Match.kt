@@ -19,7 +19,11 @@ data class Match(
     val notes: String? = null,
     val syncVersion: Long = 1,
     val syncStatus: SyncStatus = SyncStatus.SYNCED,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    // Resolved on the backend via JOIN — not stored locally in Phase 1.
+    // Phase 2 will resolve these from the local Teams table.
+    val homeTeamName: String? = null,
+    val awayTeamName: String? = null
 )
 
 @Serializable

@@ -1,6 +1,7 @@
 package com.femexfut.di
 
 import com.femexfut.data.local.DatabaseDriverFactory
+import com.femexfut.data.local.MatchLocalDataSource
 import com.femexfut.data.local.PlayerLocalDataSource
 import com.femexfut.data.local.TeamLocalDataSource
 import com.femexfut.data.local.TournamentLocalDataSource
@@ -15,6 +16,7 @@ import com.femexfut.data.repository.impl.TournamentRepositoryImpl
 import com.femexfut.db.FemexFutDatabase
 import com.femexfut.network.ApiClient
 import com.femexfut.network.AuthApi
+import com.femexfut.network.MatchApi
 import com.femexfut.network.PlayerApi
 import com.femexfut.network.SyncApi
 import com.femexfut.network.TeamApi
@@ -31,6 +33,7 @@ val sharedModule = module {
     single { TeamLocalDataSource(get()) }
     single { PlayerLocalDataSource(get()) }
     single { TournamentLocalDataSource(get()) }
+    single { MatchLocalDataSource(get()) }
 
     // Network
     single { ApiClient(tokenProvider = get()) }
@@ -39,9 +42,9 @@ val sharedModule = module {
     single { TeamApi(get()) }
     single { PlayerApi(get()) }
     single { TournamentApi(get()) }
+    single { MatchApi(get()) }
 
-    // Repositories — Phase 1: Team, Player and Tournament use HTTP only;
-    // Match still on SQLDelight pending the same migration.
+    // Repositories — Phase 1: all screens use HTTP-only implementations.
     single<TeamRepository> { TeamRepositoryImpl(get()) }
     single<PlayerRepository> { PlayerRepositoryImpl(get()) }
     single<TournamentRepository> { TournamentRepositoryImpl(get()) }

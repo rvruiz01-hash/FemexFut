@@ -21,11 +21,18 @@ fun Route.matchRoutes() {
                 val tournamentId = call.request.queryParameters["tournamentId"]?.let { UUID.fromString(it) }
                 val matchday = call.request.queryParameters["matchday"]?.toIntOrNull()
 
+                val HomeTeams = Teams.alias("home_teams")
+                val AwayTeams = Teams.alias("away_teams")
+
                 val matches = transaction {
-                    val query = Matches.selectAll().where { (Matches.tenantId eq tenantId) and (Matches.isDeleted eq false) }
+                    val query = Matches
+                        .join(HomeTeams, JoinType.LEFT, Matches.homeTeamId, HomeTeams[Teams.id])
+                        .join(AwayTeams, JoinType.LEFT, Matches.awayTeamId, AwayTeams[Teams.id])
+                        .selectAll()
+                        .where { (Matches.tenantId eq tenantId) and (Matches.isDeleted eq false) }
                     tournamentId?.let { query.andWhere { Matches.tournamentId eq it } }
                     matchday?.let { query.andWhere { Matches.matchday eq it } }
-                    query.orderBy(Matches.matchDate).map { it.toMatchResponse() }
+                    query.orderBy(Matches.matchDate).map { it.toMatchResponse(HomeTeams, AwayTeams) }
                 }
                 call.respond(ApiResponse(success = true, data = matches))
             }
@@ -36,6 +43,9 @@ fun Route.matchRoutes() {
                 val request = call.receive<MatchRequest>()
                 val now = OffsetDateTime.now()
 
+                val HomeTeams = Teams.alias("home_teams")
+                val AwayTeams = Teams.alias("away_teams")
+
                 val match = transaction {
                     val matchId = Matches.insert {
                         it[Matches.tenantId] = tenantId
@@ -44,7 +54,7 @@ fun Route.matchRoutes() {
                         it[awayTeamId] = UUID.fromString(request.awayTeamId)
                         it[refereeId] = request.refereeId?.let { r -> UUID.fromString(r) }
                         it[venueId] = request.venueId?.let { v -> UUID.fromString(v) }
-                        it[matchDate] = OffsetDateTime.parse(request.matchDate)
+                        it[matchDate] = parseMatchDate(request.matchDate)
                         it[matchday] = request.matchday
                         it[createdAt] = now
                         it[updatedAt] = now
@@ -52,7 +62,13 @@ fun Route.matchRoutes() {
                         it[lastModifiedBy] = userId
                     } get Matches.id
 
-                    Matches.selectAll().where { Matches.id eq matchId }.first().toMatchResponse()
+                    Matches
+                        .join(HomeTeams, JoinType.LEFT, Matches.homeTeamId, HomeTeams[Teams.id])
+                        .join(AwayTeams, JoinType.LEFT, Matches.awayTeamId, AwayTeams[Teams.id])
+                        .selectAll()
+                        .where { Matches.id eq matchId }
+                        .first()
+                        .toMatchResponse(HomeTeams, AwayTeams)
                 }
                 call.respond(HttpStatusCode.Created, ApiResponse(success = true, data = match))
             }
@@ -106,7 +122,25 @@ fun Route.matchRoutes() {
     }
 }
 
-private fun ResultRow.toMatchResponse() = MatchResponse(
+/**
+ * Normalizes a date string to OffsetDateTime, accepting common formats:
+ *   "2026-05-01T15:00:00Z"   → ISO-8601 with timezone (ideal)
+ *   "2026-05-01 15:00:00"    → space instead of T, no timezone → assumed UTC
+ *   "2026-05-01T15:00:00"    → T but no timezone → assumed UTC
+ *   "2026-05-01"             → date only → 00:00:00Z
+ */
+private fun parseMatchDate(raw: String): OffsetDateTime {
+    val normalized = raw.trim()
+        .replace(" ", "T")
+        .let { if (!it.contains("+") && !it.endsWith("Z")) "${it}Z" else it }
+        .let { if (it.length == 11) "${it.dropLast(1)}T00:00:00Z" else it } // date-only
+    return OffsetDateTime.parse(normalized)
+}
+
+private fun ResultRow.toMatchResponse(
+    homeAlias: Alias<Teams>,
+    awayAlias: Alias<Teams>
+) = MatchResponse(
     id = this[Matches.id].toString(),
     tenantId = this[Matches.tenantId].toString(),
     tournamentId = this[Matches.tournamentId].toString(),
@@ -118,7 +152,10 @@ private fun ResultRow.toMatchResponse() = MatchResponse(
     homeScore = this[Matches.homeScore],
     awayScore = this[Matches.awayScore],
     status = this[Matches.status],
-    matchday = this[Matches.matchday]
+    matchday = this[Matches.matchday],
+    syncVersion = this[Matches.syncVersion],
+    homeTeamName = this.getOrNull(homeAlias[Teams.name]),
+    awayTeamName = this.getOrNull(awayAlias[Teams.name])
 )
 
 private fun ResultRow.toMatchEventResponse() = MatchEventResponse(

@@ -1,158 +1,115 @@
 package com.femexfut.data.repository.impl
 
-import app.cash.sqldelight.coroutines.asFlow
-import app.cash.sqldelight.coroutines.mapToList
-import app.cash.sqldelight.coroutines.mapToOneOrNull
 import com.femexfut.data.repository.MatchRepository
-import com.femexfut.db.FemexFutDatabase
-import com.femexfut.domain.entities.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
+import com.femexfut.domain.entities.Match
+import com.femexfut.domain.entities.MatchEvent
+import com.femexfut.network.CreateMatchRequest
+import com.femexfut.network.MatchApi
+import com.femexfut.network.NetworkResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
-import kotlinx.datetime.Clock
+import kotlinx.coroutines.flow.onStart
 
+/**
+ * Phase 1 implementation: HTTP-only, no local cache.
+ *
+ * Reactive UX is achieved with a [refreshTrigger]: any write fires the trigger
+ * and any active [getMatches] flow re-fetches from the backend. The first
+ * subscription emits an initial fetch via [onStart].
+ *
+ * Phase 2 will replace this with an offline-first impl that combines
+ * MatchLocalDataSource (reactive SQLDelight) with this same [MatchApi]
+ * plus a SyncManager queue.
+ */
 class MatchRepositoryImpl(
-    private val database: FemexFutDatabase
+    private val matchApi: MatchApi
 ) : MatchRepository {
 
-    private val matchQueries get() = database.matchQueries
+    private val refreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     override fun getMatches(tenantId: String, tournamentId: String?): Flow<List<Match>> {
-        val query = if (tournamentId != null) {
-            matchQueries.getMatchesByTournament(tournamentId)
-        } else {
-            matchQueries.getMatchesByTenant(tenantId)
-        }
-        return query
-            .asFlow()
-            .mapToList(Dispatchers.IO)
-            .map { list -> list.map { it.toDomain() } }
+        return refreshTrigger
+            .onStart { emit(Unit) }
+            .map {
+                when (val result = matchApi.getMatches(tournamentId)) {
+                    is NetworkResult.Success -> result.data
+                    is NetworkResult.Error -> throw RuntimeException(result.message)
+                    is NetworkResult.Loading -> emptyList()
+                }
+            }
     }
 
     override fun getMatchById(id: String): Flow<Match?> {
-        return matchQueries.getMatchById(id)
-            .asFlow()
-            .mapToOneOrNull(Dispatchers.IO)
-            .map { it?.toDomain() }
+        // Not used by current UI; will be wired when a detail screen lands.
+        return flowOf(null)
     }
 
     override fun getMatchEvents(matchId: String): Flow<List<MatchEvent>> {
-        return matchQueries.getEventsByMatch(matchId)
-            .asFlow()
-            .mapToList(Dispatchers.IO)
-            .map { list -> list.map { it.toDomain() } }
+        // Not used by current UI; events will be loaded from a detail screen.
+        return flowOf(emptyList())
     }
 
-    override suspend fun insertMatch(match: Match) = withContext(Dispatchers.IO) {
-        val now = Clock.System.now().toString()
-        matchQueries.insertMatch(
-            id = match.id,
-            tenant_id = match.tenantId,
-            tournament_id = match.tournamentId,
-            home_team_id = match.homeTeamId,
-            away_team_id = match.awayTeamId,
-            referee_id = match.refereeId,
-            venue_id = match.venueId,
-            match_date = match.matchDate,
-            home_score = match.homeScore.toLong(),
-            away_score = match.awayScore.toLong(),
-            status = match.status.name,
-            matchday = match.matchday?.toLong(),
-            notes = match.notes,
-            created_at = now,
-            updated_at = now,
-            sync_version = match.syncVersion,
-            sync_status = match.syncStatus.name,
-            last_modified_at = now,
-            last_modified_by = null,
-            is_deleted = if (match.isDeleted) 1L else 0L
+    override suspend fun createMatch(
+        tournamentId: String,
+        homeTeamId: String,
+        awayTeamId: String,
+        matchDate: String,
+        matchday: Int?
+    ): Match {
+        val request = CreateMatchRequest(
+            tournamentId = tournamentId,
+            homeTeamId = homeTeamId,
+            awayTeamId = awayTeamId,
+            matchDate = matchDate,
+            matchday = matchday
+        )
+        return when (val result = matchApi.createMatch(request)) {
+            is NetworkResult.Success -> {
+                refreshTrigger.tryEmit(Unit)
+                result.data
+            }
+            is NetworkResult.Error -> throw RuntimeException(result.message)
+            is NetworkResult.Loading -> throw IllegalStateException("Unexpected Loading from createMatch")
+        }
+    }
+
+    override suspend fun insertMatch(match: Match) {
+        // Used by SyncManager in Phase 1 as a no-op bridge.
+        // Phase 2 will route this to MatchLocalDataSource.upsert.
+        createMatch(
+            tournamentId = match.tournamentId,
+            homeTeamId = match.homeTeamId,
+            awayTeamId = match.awayTeamId,
+            matchDate = match.matchDate,
+            matchday = match.matchday
         )
     }
 
-    override suspend fun updateMatch(match: Match) = withContext(Dispatchers.IO) {
-        val now = Clock.System.now().toString()
-        matchQueries.updateMatchScore(
-            home_score = match.homeScore.toLong(),
-            away_score = match.awayScore.toLong(),
-            status = match.status.name,
-            updated_at = now,
-            last_modified_at = now,
-            last_modified_by = null,
-            id = match.id
-        )
+    override suspend fun updateMatch(match: Match) {
+        // Backend has no PUT /matches endpoint yet.
+        // Will be implemented when the score-update flow lands.
     }
 
-    override suspend fun insertMatchEvent(event: MatchEvent) = withContext(Dispatchers.IO) {
-        val now = Clock.System.now().toString()
-        matchQueries.insertEvent(
-            id = event.id,
-            match_id = event.matchId,
-            type = event.type.name,
-            player_id = event.playerId,
-            team_id = event.teamId,
-            minute = event.minute.toLong(),
-            extra_data = event.extraData,
-            created_at = now,
-            updated_at = now,
-            sync_version = event.syncVersion,
-            sync_status = event.syncStatus.name,
-            last_modified_at = now,
-            last_modified_by = null,
-            is_deleted = if (event.isDeleted) 1L else 0L
-        )
+    override suspend fun insertMatchEvent(event: MatchEvent) {
+        // Backend has POST /matches/{id}/events — not wired yet in Phase 1.
+        // Will be implemented when the live match flow lands.
     }
 
-    override suspend fun getPendingSyncMatches(): List<Match> = withContext(Dispatchers.IO) {
-        matchQueries.getPendingSyncMatches().executeAsList().map { it.toDomain() }
+    override fun refresh() {
+        refreshTrigger.tryEmit(Unit)
     }
 
-    override suspend fun getPendingSyncEvents(): List<MatchEvent> = withContext(Dispatchers.IO) {
-        matchQueries.getPendingSyncEvents().executeAsList().map { it.toDomain() }
+    override suspend fun getPendingSyncMatches(): List<Match> = emptyList()
+
+    override suspend fun getPendingSyncEvents(): List<MatchEvent> = emptyList()
+
+    override suspend fun markMatchAsSynced(id: String, newVersion: Long) {
+        // No-op in Phase 1 (no local cache to mark).
     }
 
-    override suspend fun markMatchAsSynced(id: String, newVersion: Long) = withContext(Dispatchers.IO) {
-        matchQueries.markMatchAsSynced(sync_version = newVersion, id = id)
+    override suspend fun markEventAsSynced(id: String, newVersion: Long) {
+        // No-op in Phase 1 (no local cache to mark).
     }
-
-    override suspend fun markEventAsSynced(id: String, newVersion: Long) = withContext(Dispatchers.IO) {
-        matchQueries.markEventAsSynced(sync_version = newVersion, id = id)
-    }
-}
-
-private fun com.femexfut.db.MatchEntity.toDomain(): Match {
-    return Match(
-        id = id,
-        tenantId = tenant_id,
-        tournamentId = tournament_id,
-        homeTeamId = home_team_id,
-        awayTeamId = away_team_id,
-        refereeId = referee_id,
-        venueId = venue_id,
-        matchDate = match_date,
-        homeScore = home_score.toInt(),
-        awayScore = away_score.toInt(),
-        status = try { MatchStatus.valueOf(status) } catch (_: Exception) { MatchStatus.SCHEDULED },
-        matchday = matchday?.toInt(),
-        notes = notes,
-        syncVersion = sync_version,
-        syncStatus = try { SyncStatus.valueOf(sync_status) } catch (_: Exception) { SyncStatus.SYNCED },
-        isDeleted = is_deleted == 1L
-    )
-}
-
-private fun com.femexfut.db.MatchEventEntity.toDomain(): MatchEvent {
-    return MatchEvent(
-        id = id,
-        matchId = match_id,
-        type = try { EventType.valueOf(type) } catch (_: Exception) { EventType.GOAL },
-        playerId = player_id,
-        teamId = team_id,
-        minute = minute.toInt(),
-        extraData = extra_data,
-        syncVersion = sync_version,
-        syncStatus = try { SyncStatus.valueOf(sync_status) } catch (_: Exception) { SyncStatus.SYNCED },
-        isDeleted = is_deleted == 1L
-    )
 }
