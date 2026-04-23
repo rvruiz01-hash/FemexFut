@@ -20,6 +20,7 @@ val appModule = module {
 
     // ViewModels
     viewModel { AuthViewModel(get(), get()) }
+    viewModel { DashboardViewModel(get()) }
     viewModel { params -> TeamsViewModel(get(), tenantId = params.get()) }
     viewModel { params -> PlayersViewModel(get(), get(), tenantId = params.get()) }
     viewModel { params -> TournamentsViewModel(get(), tenantId = params.get()) }

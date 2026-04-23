@@ -61,7 +61,9 @@ fun FemexFutNavHost(
     modifier: Modifier = Modifier
 ) {
     NavHost(navController = navController, startDestination = Screen.Dashboard.route, modifier = modifier) {
-        composable(Screen.Dashboard.route) { DashboardScreen() }
+        composable(Screen.Dashboard.route) {
+            DashboardScreen(viewModel = koinViewModel())
+        }
         composable(Screen.Teams.route) {
             TeamsScreen(viewModel = koinViewModel { parametersOf(tenantId) })
         }

@@ -16,6 +16,7 @@ import com.femexfut.data.repository.impl.TournamentRepositoryImpl
 import com.femexfut.db.FemexFutDatabase
 import com.femexfut.network.ApiClient
 import com.femexfut.network.AuthApi
+import com.femexfut.network.DashboardApi
 import com.femexfut.network.MatchApi
 import com.femexfut.network.PlayerApi
 import com.femexfut.network.SyncApi
@@ -43,6 +44,7 @@ val sharedModule = module {
     single { PlayerApi(get()) }
     single { TournamentApi(get()) }
     single { MatchApi(get()) }
+    single { DashboardApi(get()) }
 
     // Repositories — Phase 1: all screens use HTTP-only implementations.
     single<TeamRepository> { TeamRepositoryImpl(get()) }
