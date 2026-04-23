@@ -121,7 +121,11 @@ class PlayerRepositoryImpl(
     }
 
     override suspend fun deletePlayer(id: String) {
-        // Backend does not expose DELETE /players/{id} yet. No-op until added.
+        when (val result = playerApi.deletePlayer(id)) {
+            is NetworkResult.Success -> refreshTrigger.tryEmit(Unit)
+            is NetworkResult.Error -> throw RuntimeException(result.message)
+            is NetworkResult.Loading -> { /* no-op */ }
+        }
     }
 
     override suspend fun getPendingSyncPlayers(): List<Player> = emptyList()

@@ -101,8 +101,11 @@ class TournamentRepositoryImpl(
     }
 
     override suspend fun deleteTournament(id: String) {
-        // Backend has no DELETE endpoint exposed yet (TournamentRoutes only
-        // exposes GET/POST). When it lands, route through tournamentApi here.
+        when (val result = tournamentApi.deleteTournament(id)) {
+            is NetworkResult.Success -> refreshTrigger.tryEmit(Unit)
+            is NetworkResult.Error -> throw RuntimeException(result.message)
+            is NetworkResult.Loading -> { /* no-op */ }
+        }
     }
 
     override suspend fun getPendingSyncTournaments(): List<Tournament> = emptyList()

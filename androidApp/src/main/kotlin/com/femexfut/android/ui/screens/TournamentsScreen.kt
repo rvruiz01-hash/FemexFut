@@ -5,6 +5,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -65,26 +67,47 @@ fun TournamentsScreen(viewModel: TournamentsViewModel) {
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(uiState.tournaments) { tournament ->
-                        TournamentCard(tournament)
+                        TournamentCard(
+                            tournament = tournament,
+                            onEdit = { viewModel.showEditDialog(tournament) },
+                            onDelete = { viewModel.showDeleteConfirm(tournament.id) }
+                        )
                     }
                 }
             }
         }
 
-        // Create dialog
         if (uiState.showCreateDialog) {
             CreateTournamentDialog(
                 onDismiss = { viewModel.toggleCreateDialog() },
-                onCreate = { name, format ->
-                    viewModel.createTournament(name, format, null, null)
-                }
+                onCreate = { name, format -> viewModel.createTournament(name, format, null, null) }
+            )
+        }
+
+        uiState.tournamentToEdit?.let { tournament ->
+            EditTournamentDialog(
+                tournament = tournament,
+                onDismiss = { viewModel.closeEditDialog() },
+                onSave = { name, format -> viewModel.submitEdit(name, format) }
+            )
+        }
+
+        if (uiState.deleteTargetId != null) {
+            AlertDialog(
+                onDismissRequest = { viewModel.closeDeleteConfirm() },
+                title = { Text("¿Eliminar torneo?") },
+                text = { Text("Esta acción no se puede deshacer.") },
+                confirmButton = {
+                    Button(onClick = { viewModel.confirmDelete() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Eliminar") }
+                },
+                dismissButton = { TextButton(onClick = { viewModel.closeDeleteConfirm() }) { Text("Cancelar") } }
             )
         }
     }
 }
 
 @Composable
-fun TournamentCard(tournament: Tournament) {
+fun TournamentCard(tournament: Tournament, onEdit: () -> Unit = {}, onDelete: () -> Unit = {}) {
     val statusColor = when (tournament.status) {
         TournamentStatus.DRAFT -> MaterialTheme.colorScheme.outline
         TournamentStatus.ACTIVE -> MaterialTheme.colorScheme.primary
@@ -120,17 +143,16 @@ fun TournamentCard(tournament: Tournament) {
                     Text(formatLabel, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 }
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = statusColor.copy(alpha = 0.15f)
-                ) {
-                    Text(
-                        statusLabel,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        color = statusColor,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(shape = MaterialTheme.shapes.small, color = statusColor.copy(alpha = 0.15f)) {
+                        Text(statusLabel, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = statusColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
             if (tournament.startDate != null || tournament.endDate != null) {
@@ -143,6 +165,39 @@ fun TournamentCard(tournament: Tournament) {
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditTournamentDialog(
+    tournament: Tournament,
+    onDismiss: () -> Unit,
+    onSave: (String, TournamentFormat) -> Unit
+) {
+    var name by remember { mutableStateOf(tournament.name) }
+    var selectedFormat by remember { mutableStateOf(tournament.format) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar Torneo") },
+        text = {
+            Column {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre del torneo") }, modifier = Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(16.dp))
+                Text("Formato", style = MaterialTheme.typography.labelMedium)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TournamentFormat.entries.forEach { format ->
+                        val label = when (format) { TournamentFormat.LEAGUE -> "Liga"; TournamentFormat.KNOCKOUT -> "Eliminación"; TournamentFormat.GROUP_STAGE -> "Grupos" }
+                        FilterChip(selected = selectedFormat == format, onClick = { selectedFormat = format }, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { if (name.isNotBlank()) onSave(name.trim(), selectedFormat) }, enabled = name.isNotBlank()) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

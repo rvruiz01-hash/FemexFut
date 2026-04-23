@@ -81,6 +81,11 @@ class TournamentApi(private val client: ApiClient) {
             .toNetworkResult { it.toDomain() }
     }
 
+    suspend fun deleteTournament(id: String): NetworkResult<Unit> = safeCall {
+        client.httpClient.delete("${client.getBaseUrl()}/tournaments/$id")
+        NetworkResult.Success(Unit)
+    }
+
     private inline fun <T> safeCall(block: () -> NetworkResult<T>): NetworkResult<T> = try {
         block()
     } catch (e: Exception) {

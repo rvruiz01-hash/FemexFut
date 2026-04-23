@@ -15,7 +15,9 @@ data class TournamentsUiState(
     val tournaments: List<Tournament> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val showCreateDialog: Boolean = false
+    val showCreateDialog: Boolean = false,
+    val tournamentToEdit: Tournament? = null,
+    val deleteTargetId: String? = null
 )
 
 class TournamentsViewModel(
@@ -78,6 +80,40 @@ class TournamentsViewModel(
                 _uiState.value = _uiState.value.copy(error = e.message)
             }
         }
+    }
+
+    fun submitEdit(name: String, format: TournamentFormat) {
+        val tournament = _uiState.value.tournamentToEdit ?: return
+        viewModelScope.launch {
+            try {
+                tournamentRepository.updateTournament(tournament.copy(name = name, format = format))
+                _uiState.value = _uiState.value.copy(tournamentToEdit = null)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+
+    fun showEditDialog(tournament: Tournament) {
+        _uiState.value = _uiState.value.copy(tournamentToEdit = tournament)
+    }
+
+    fun closeEditDialog() {
+        _uiState.value = _uiState.value.copy(tournamentToEdit = null)
+    }
+
+    fun showDeleteConfirm(id: String) {
+        _uiState.value = _uiState.value.copy(deleteTargetId = id)
+    }
+
+    fun closeDeleteConfirm() {
+        _uiState.value = _uiState.value.copy(deleteTargetId = null)
+    }
+
+    fun confirmDelete() {
+        val id = _uiState.value.deleteTargetId ?: return
+        _uiState.value = _uiState.value.copy(deleteTargetId = null)
+        deleteTournament(id)
     }
 
     fun toggleCreateDialog() {

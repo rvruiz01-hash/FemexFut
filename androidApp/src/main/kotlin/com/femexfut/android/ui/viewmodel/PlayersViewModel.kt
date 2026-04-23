@@ -16,12 +16,13 @@ import kotlinx.coroutines.launch
 
 data class PlayersUiState(
     val players: List<Player> = emptyList(),
-    /** Available teams used to populate the team selector in the create dialog. */
     val teams: List<Team> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
     val selectedTeamId: String? = null,
-    val showCreateDialog: Boolean = false
+    val showCreateDialog: Boolean = false,
+    val playerToEdit: Player? = null,
+    val deleteTargetId: String? = null
 )
 
 class PlayersViewModel(
@@ -117,6 +118,42 @@ class PlayersViewModel(
                 _uiState.value = _uiState.value.copy(error = e.message)
             }
         }
+    }
+
+    fun updatePlayer(name: String, position: PlayerPosition, jerseyNumber: Int?, curp: String?) {
+        val player = _uiState.value.playerToEdit ?: return
+        viewModelScope.launch {
+            try {
+                playerRepository.updatePlayer(
+                    player.copy(name = name, position = position, jerseyNumber = jerseyNumber, curp = curp)
+                )
+                _uiState.value = _uiState.value.copy(playerToEdit = null)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+
+    fun showEditDialog(player: Player) {
+        _uiState.value = _uiState.value.copy(playerToEdit = player)
+    }
+
+    fun closeEditDialog() {
+        _uiState.value = _uiState.value.copy(playerToEdit = null)
+    }
+
+    fun showDeleteConfirm(id: String) {
+        _uiState.value = _uiState.value.copy(deleteTargetId = id)
+    }
+
+    fun closeDeleteConfirm() {
+        _uiState.value = _uiState.value.copy(deleteTargetId = null)
+    }
+
+    fun confirmDelete() {
+        val id = _uiState.value.deleteTargetId ?: return
+        _uiState.value = _uiState.value.copy(deleteTargetId = null)
+        deletePlayer(id)
     }
 
     fun toggleCreateDialog() {

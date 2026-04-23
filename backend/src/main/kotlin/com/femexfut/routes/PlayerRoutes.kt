@@ -58,6 +58,21 @@ fun Route.playerRoutes() {
                 call.respond(HttpStatusCode.Created, ApiResponse(success = true, data = player))
             }
 
+            delete("/{id}") {
+                val tenantId = call.getTenantId()
+                val playerId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing player ID"))
+                val now = OffsetDateTime.now()
+                transaction {
+                    val updated = Players.update({ (Players.id eq playerId) and (Players.tenantId eq tenantId) }) {
+                        it[isDeleted] = true
+                        it[updatedAt] = now
+                        it[lastModifiedAt] = now
+                    }
+                    if (updated == 0) throw NotFoundException("Player not found")
+                }
+                call.respond(ApiResponse(success = true, data = "Deleted"))
+            }
+
             put("/{id}") {
                 val tenantId = call.getTenantId()
                 val userId = call.getUserId()

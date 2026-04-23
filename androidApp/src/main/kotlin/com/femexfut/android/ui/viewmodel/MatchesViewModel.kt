@@ -23,7 +23,9 @@ data class MatchesUiState(
     val isRefreshing: Boolean = false,
     val error: String? = null,
     val showCreateDialog: Boolean = false,
-    val selectedTournamentId: String? = null
+    val selectedTournamentId: String? = null,
+    val matchToEdit: Match? = null,
+    val deleteTargetId: String? = null
 )
 
 class MatchesViewModel(
@@ -126,5 +128,53 @@ class MatchesViewModel(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    fun showEditDialog(match: Match) {
+        _uiState.value = _uiState.value.copy(matchToEdit = match)
+    }
+
+    fun closeEditDialog() {
+        _uiState.value = _uiState.value.copy(matchToEdit = null)
+    }
+
+    fun showDeleteConfirm(id: String) {
+        _uiState.value = _uiState.value.copy(deleteTargetId = id)
+    }
+
+    fun closeDeleteConfirm() {
+        _uiState.value = _uiState.value.copy(deleteTargetId = null)
+    }
+
+    fun confirmDelete() {
+        val id = _uiState.value.deleteTargetId ?: return
+        _uiState.value = _uiState.value.copy(deleteTargetId = null)
+        viewModelScope.launch {
+            try {
+                matchRepository.deleteMatch(id)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+
+    fun submitEdit(matchDate: String, matchday: Int?, status: String, homeScore: Int, awayScore: Int) {
+        val match = _uiState.value.matchToEdit ?: return
+        viewModelScope.launch {
+            try {
+                matchRepository.updateMatch(
+                    match.copy(
+                        matchDate = matchDate,
+                        matchday = matchday,
+                        status = com.femexfut.domain.entities.MatchStatus.valueOf(status),
+                        homeScore = homeScore,
+                        awayScore = awayScore
+                    )
+                )
+                _uiState.value = _uiState.value.copy(matchToEdit = null)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
     }
 }

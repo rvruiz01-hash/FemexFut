@@ -14,7 +14,9 @@ data class TeamsUiState(
     val teams: List<Team> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val showCreateDialog: Boolean = false
+    val showCreateDialog: Boolean = false,
+    val teamToEdit: Team? = null,
+    val deleteTargetId: String? = null
 )
 
 class TeamsViewModel(
@@ -81,6 +83,40 @@ class TeamsViewModel(
                 _uiState.value = _uiState.value.copy(error = e.message)
             }
         }
+    }
+
+    fun submitEdit(name: String, shortName: String?) {
+        val team = _uiState.value.teamToEdit ?: return
+        viewModelScope.launch {
+            try {
+                teamRepository.updateTeam(team.copy(name = name, shortName = shortName))
+                _uiState.value = _uiState.value.copy(teamToEdit = null)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+
+    fun showEditDialog(team: Team) {
+        _uiState.value = _uiState.value.copy(teamToEdit = team)
+    }
+
+    fun closeEditDialog() {
+        _uiState.value = _uiState.value.copy(teamToEdit = null)
+    }
+
+    fun showDeleteConfirm(id: String) {
+        _uiState.value = _uiState.value.copy(deleteTargetId = id)
+    }
+
+    fun closeDeleteConfirm() {
+        _uiState.value = _uiState.value.copy(deleteTargetId = null)
+    }
+
+    fun confirmDelete() {
+        val id = _uiState.value.deleteTargetId ?: return
+        _uiState.value = _uiState.value.copy(deleteTargetId = null)
+        deleteTeam(id)
     }
 
     fun toggleCreateDialog() {

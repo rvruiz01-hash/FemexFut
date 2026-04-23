@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -137,7 +139,9 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
                         items(uiState.players) { player ->
                             PlayerCard(
                                 player = player,
-                                teamName = uiState.teams.firstOrNull { it.id == player.teamId }?.name
+                                teamName = uiState.teams.firstOrNull { it.id == player.teamId }?.name,
+                                onEdit = { viewModel.showEditDialog(player) },
+                                onDelete = { viewModel.showDeleteConfirm(player.id) }
                             )
                         }
                     }
@@ -151,21 +155,37 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
                 preselectedTeamId = uiState.selectedTeamId,
                 onDismiss = { viewModel.toggleCreateDialog() },
                 onCreate = { name, teamId, position, jerseyNumber, curp ->
-                    viewModel.createPlayer(
-                        name = name,
-                        teamId = teamId,
-                        position = position,
-                        jerseyNumber = jerseyNumber,
-                        curp = curp
-                    )
+                    viewModel.createPlayer(name = name, teamId = teamId, position = position, jerseyNumber = jerseyNumber, curp = curp)
                 }
+            )
+        }
+
+        uiState.playerToEdit?.let { player ->
+            EditPlayerDialog(
+                player = player,
+                onDismiss = { viewModel.closeEditDialog() },
+                onSave = { name, position, jerseyNumber, curp ->
+                    viewModel.updatePlayer(name, position, jerseyNumber, curp)
+                }
+            )
+        }
+
+        if (uiState.deleteTargetId != null) {
+            AlertDialog(
+                onDismissRequest = { viewModel.closeDeleteConfirm() },
+                title = { Text("¿Eliminar jugador?") },
+                text = { Text("Esta acción no se puede deshacer.") },
+                confirmButton = {
+                    Button(onClick = { viewModel.confirmDelete() }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Eliminar") }
+                },
+                dismissButton = { TextButton(onClick = { viewModel.closeDeleteConfirm() }) { Text("Cancelar") } }
             )
         }
     }
 }
 
 @Composable
-private fun PlayerCard(player: Player, teamName: String?) {
+private fun PlayerCard(player: Player, teamName: String?, onEdit: () -> Unit, onDelete: () -> Unit) {
     val positionLabel = when (player.position) {
         PlayerPosition.GK -> "Portero"
         PlayerPosition.DEF -> "Defensa"
@@ -202,19 +222,62 @@ private fun PlayerCard(player: Player, teamName: String?) {
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    player.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
-                )
+                Text(player.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                 Text(
                     listOfNotNull(positionLabel, teamName).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+            }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditPlayerDialog(
+    player: Player,
+    onDismiss: () -> Unit,
+    onSave: (String, PlayerPosition, Int?, String?) -> Unit
+) {
+    var name by remember { mutableStateOf(player.name) }
+    var selectedPosition by remember { mutableStateOf(player.position) }
+    var jerseyNumber by remember { mutableStateOf(player.jerseyNumber?.toString() ?: "") }
+    var curp by remember { mutableStateOf(player.curp ?: "") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar Jugador") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = jerseyNumber, onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 2) jerseyNumber = it },
+                    label = { Text("Dorsal (opcional)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Posición", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PlayerPosition.entries.forEach { pos ->
+                        val label = when (pos) { PlayerPosition.GK -> "POR"; PlayerPosition.DEF -> "DEF"; PlayerPosition.MID -> "MED"; PlayerPosition.FWD -> "DEL" }
+                        FilterChip(selected = selectedPosition == pos, onClick = { selectedPosition = pos }, label = { Text(label) })
+                    }
+                }
+                OutlinedTextField(value = curp, onValueChange = { if (it.length <= 18) curp = it.uppercase() }, label = { Text("CURP (opcional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(onClick = { if (name.isNotBlank()) onSave(name.trim(), selectedPosition, jerseyNumber.toIntOrNull(), curp.ifBlank { null }) }, enabled = name.isNotBlank()) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

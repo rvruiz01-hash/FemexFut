@@ -36,6 +36,45 @@ fun Route.tournamentRoutes() {
                 call.respond(ApiResponse(success = true, data = tournament))
             }
 
+            put("/{id}") {
+                val tenantId = call.getTenantId()
+                val userId = call.getUserId()
+                val tournamentId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing tournament ID"))
+                val request = call.receive<TournamentRequest>()
+                val now = OffsetDateTime.now()
+                val tournament = transaction {
+                    val existing = Tournaments.selectAll()
+                        .where { (Tournaments.id eq tournamentId) and (Tournaments.tenantId eq tenantId) }
+                        .firstOrNull() ?: throw NotFoundException("Tournament not found")
+                    val newVersion = existing[Tournaments.syncVersion] + 1L
+                    Tournaments.update({ (Tournaments.id eq tournamentId) and (Tournaments.tenantId eq tenantId) }) {
+                        it[name] = request.name
+                        it[format] = request.format ?: "LEAGUE"
+                        it[updatedAt] = now
+                        it[lastModifiedAt] = now
+                        it[lastModifiedBy] = userId
+                        it[syncVersion] = newVersion
+                    }
+                    Tournaments.selectAll().where { Tournaments.id eq tournamentId }.first().toTournamentResponse()
+                }
+                call.respond(ApiResponse(success = true, data = tournament))
+            }
+
+            delete("/{id}") {
+                val tenantId = call.getTenantId()
+                val tournamentId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing tournament ID"))
+                val now = OffsetDateTime.now()
+                transaction {
+                    val updated = Tournaments.update({ (Tournaments.id eq tournamentId) and (Tournaments.tenantId eq tenantId) }) {
+                        it[isDeleted] = true
+                        it[updatedAt] = now
+                        it[lastModifiedAt] = now
+                    }
+                    if (updated == 0) throw NotFoundException("Tournament not found")
+                }
+                call.respond(ApiResponse(success = true, data = "Deleted"))
+            }
+
             post {
                 val tenantId = call.getTenantId()
                 val userId = call.getUserId()

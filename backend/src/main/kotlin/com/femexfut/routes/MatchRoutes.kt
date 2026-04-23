@@ -73,6 +73,60 @@ fun Route.matchRoutes() {
                 call.respond(HttpStatusCode.Created, ApiResponse(success = true, data = match))
             }
 
+            put("/{id}") {
+                val tenantId = call.getTenantId()
+                val userId = call.getUserId()
+                val matchId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing match ID"))
+                val request = call.receive<UpdateMatchRequest>()
+                val now = OffsetDateTime.now()
+
+                val HomeTeams = Teams.alias("home_teams")
+                val AwayTeams = Teams.alias("away_teams")
+
+                val match = transaction {
+                    val existing = Matches.selectAll()
+                        .where { (Matches.id eq matchId) and (Matches.tenantId eq tenantId) }
+                        .firstOrNull() ?: throw NotFoundException("Match not found")
+                    val newVersion = existing[Matches.syncVersion] + 1L
+
+                    Matches.update({ (Matches.id eq matchId) and (Matches.tenantId eq tenantId) }) {
+                        request.matchDate?.let { d -> it[matchDate] = parseMatchDate(d) }
+                        request.matchday?.let { d -> it[matchday] = d }
+                        request.status?.let { s -> it[status] = s }
+                        request.homeScore?.let { s -> it[homeScore] = s }
+                        request.awayScore?.let { s -> it[awayScore] = s }
+                        it[syncVersion] = newVersion
+                        it[updatedAt] = now
+                        it[lastModifiedAt] = now
+                        it[lastModifiedBy] = userId
+                    }
+
+                    Matches
+                        .join(HomeTeams, JoinType.LEFT, Matches.homeTeamId, HomeTeams[Teams.id])
+                        .join(AwayTeams, JoinType.LEFT, Matches.awayTeamId, AwayTeams[Teams.id])
+                        .selectAll()
+                        .where { Matches.id eq matchId }
+                        .first()
+                        .toMatchResponse(HomeTeams, AwayTeams)
+                }
+                call.respond(ApiResponse(success = true, data = match))
+            }
+
+            delete("/{id}") {
+                val tenantId = call.getTenantId()
+                val matchId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing match ID"))
+                val now = OffsetDateTime.now()
+                transaction {
+                    val updated = Matches.update({ (Matches.id eq matchId) and (Matches.tenantId eq tenantId) }) {
+                        it[isDeleted] = true
+                        it[updatedAt] = now
+                        it[lastModifiedAt] = now
+                    }
+                    if (updated == 0) throw NotFoundException("Match not found")
+                }
+                call.respond(ApiResponse(success = true, data = "Deleted"))
+            }
+
             post("/{id}/events") {
                 val userId = call.getUserId()
                 val matchId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing match ID"))

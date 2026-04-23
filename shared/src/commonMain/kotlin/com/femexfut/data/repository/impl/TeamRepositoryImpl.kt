@@ -108,10 +108,11 @@ class TeamRepositoryImpl(
     }
 
     override suspend fun deleteTeam(id: String) {
-        // Backend has no DELETE endpoint exposed yet (TeamRoutes only
-        // exposes GET/POST/PUT). When it lands, route through teamApi here.
-        // For now this is a no-op so the SyncManager doesn't blow up if it
-        // ever encounters a soft-deleted local row.
+        when (val result = teamApi.deleteTeam(id)) {
+            is NetworkResult.Success -> refreshTrigger.tryEmit(Unit)
+            is NetworkResult.Error -> throw RuntimeException(result.message)
+            is NetworkResult.Loading -> { /* no-op */ }
+        }
     }
 
     override suspend fun getPendingSyncTeams(): List<Team> = emptyList()

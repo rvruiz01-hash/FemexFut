@@ -26,6 +26,7 @@ interface MatchRepository {
 
     suspend fun insertMatch(match: Match)
     suspend fun updateMatch(match: Match)
+    suspend fun deleteMatch(id: String)
     suspend fun insertMatchEvent(event: MatchEvent)
     suspend fun getPendingSyncMatches(): List<Match>
     suspend fun getPendingSyncEvents(): List<MatchEvent>

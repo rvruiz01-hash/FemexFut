@@ -45,6 +45,15 @@ data class CreateMatchRequest(
     val notes: String? = null
 )
 
+@Serializable
+data class UpdateMatchRequest(
+    val matchDate: String? = null,
+    val matchday: Int? = null,
+    val status: String? = null,
+    val homeScore: Int? = null,
+    val awayScore: Int? = null
+)
+
 /**
  * Remote data source for Match. Talks to the Ktor backend over HTTP.
  *
@@ -72,6 +81,20 @@ class MatchApi(private val client: ApiClient) {
         }
         response.body<ApiResponse<MatchRemoteDto>>()
             .toNetworkResult { it.toDomain() }
+    }
+
+    suspend fun updateMatch(id: String, request: UpdateMatchRequest): NetworkResult<Match> = safeCall {
+        val response = client.httpClient.put("${client.getBaseUrl()}/matches/$id") {
+            setBody(request)
+        }
+        response.body<ApiResponse<MatchRemoteDto>>()
+            .toNetworkResult { it.toDomain() }
+    }
+
+    suspend fun deleteMatch(id: String): NetworkResult<Unit> = safeCall {
+        val response = client.httpClient.delete("${client.getBaseUrl()}/matches/$id")
+        response.body<ApiResponse<String>>()
+            .toNetworkResult { }
     }
 
     private inline fun <T> safeCall(block: () -> NetworkResult<T>): NetworkResult<T> = try {

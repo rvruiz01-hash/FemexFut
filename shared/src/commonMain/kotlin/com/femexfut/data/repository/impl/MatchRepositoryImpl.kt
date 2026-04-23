@@ -4,6 +4,7 @@ import com.femexfut.data.repository.MatchRepository
 import com.femexfut.domain.entities.Match
 import com.femexfut.domain.entities.MatchEvent
 import com.femexfut.network.CreateMatchRequest
+import com.femexfut.network.UpdateMatchRequest
 import com.femexfut.network.MatchApi
 import com.femexfut.network.NetworkResult
 import kotlinx.coroutines.flow.Flow
@@ -88,8 +89,26 @@ class MatchRepositoryImpl(
     }
 
     override suspend fun updateMatch(match: Match) {
-        // Backend has no PUT /matches endpoint yet.
-        // Will be implemented when the score-update flow lands.
+        val request = UpdateMatchRequest(
+            matchDate = match.matchDate,
+            matchday = match.matchday,
+            status = match.status.name,
+            homeScore = match.homeScore,
+            awayScore = match.awayScore
+        )
+        when (val result = matchApi.updateMatch(match.id, request)) {
+            is NetworkResult.Success -> refreshTrigger.tryEmit(Unit)
+            is NetworkResult.Error -> throw RuntimeException(result.message)
+            is NetworkResult.Loading -> { /* no-op */ }
+        }
+    }
+
+    override suspend fun deleteMatch(id: String) {
+        when (val result = matchApi.deleteMatch(id)) {
+            is NetworkResult.Success -> refreshTrigger.tryEmit(Unit)
+            is NetworkResult.Error -> throw RuntimeException(result.message)
+            is NetworkResult.Loading -> { /* no-op */ }
+        }
     }
 
     override suspend fun insertMatchEvent(event: MatchEvent) {

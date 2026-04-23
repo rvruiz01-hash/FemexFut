@@ -61,6 +61,21 @@ fun Route.teamRoutes() {
                 call.respond(HttpStatusCode.Created, ApiResponse(success = true, data = team))
             }
 
+            delete("/{id}") {
+                val tenantId = call.getTenantId()
+                val teamId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing team ID"))
+                val now = OffsetDateTime.now()
+                transaction {
+                    val updated = Teams.update({ (Teams.id eq teamId) and (Teams.tenantId eq tenantId) }) {
+                        it[isDeleted] = true
+                        it[updatedAt] = now
+                        it[lastModifiedAt] = now
+                    }
+                    if (updated == 0) throw NotFoundException("Team not found")
+                }
+                call.respond(ApiResponse(success = true, data = "Deleted"))
+            }
+
             put("/{id}") {
                 val tenantId = call.getTenantId()
                 val userId = call.getUserId()

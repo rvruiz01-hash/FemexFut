@@ -5,6 +5,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -95,7 +97,11 @@ fun TeamsScreen(viewModel: TeamsViewModel) {
                 else -> {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(uiState.teams) { team ->
-                            TeamCard(team)
+                            TeamCard(
+                                team = team,
+                                onEdit = { viewModel.showEditDialog(team) },
+                                onDelete = { viewModel.showDeleteConfirm(team.id) }
+                            )
                         }
                     }
                 }
@@ -110,51 +116,82 @@ fun TeamsScreen(viewModel: TeamsViewModel) {
                 }
             )
         }
+
+        uiState.teamToEdit?.let { team ->
+            EditTeamDialog(
+                team = team,
+                onDismiss = { viewModel.closeEditDialog() },
+                onSave = { name, shortName -> viewModel.submitEdit(name, shortName) }
+            )
+        }
+
+        if (uiState.deleteTargetId != null) {
+            DeleteConfirmDialog(
+                onDismiss = { viewModel.closeDeleteConfirm() },
+                onConfirm = { viewModel.confirmDelete() }
+            )
+        }
     }
 }
 
 @Composable
-private fun TeamCard(team: Team) {
+private fun TeamCard(team: Team, onEdit: () -> Unit, onDelete: () -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Default.Shield,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
+            Icon(Icons.Default.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    team.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium
-                )
-                team.shortName?.takeIf { it.isNotBlank() }?.let { short ->
-                    Text(
-                        short,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                    )
+                Text(team.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                team.shortName?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 }
             }
-            if (!team.isActive) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.errorContainer
-                ) {
-                    Text(
-                        "Inactivo",
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary)
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditTeamDialog(team: Team, onDismiss: () -> Unit, onSave: (String, String?) -> Unit) {
+    var name by remember { mutableStateOf(team.name) }
+    var shortName by remember { mutableStateOf(team.shortName ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar Equipo") },
+        text = {
+            Column {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(value = shortName, onValueChange = { if (it.length <= 5) shortName = it.uppercase() }, label = { Text("Abreviatura (max 5)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(onClick = { if (name.isNotBlank()) onSave(name.trim(), shortName.ifBlank { null }) }, enabled = name.isNotBlank()) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+private fun DeleteConfirmDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("¿Eliminar?") },
+        text = { Text("Esta acción no se puede deshacer.") },
+        confirmButton = {
+            Button(onClick = onConfirm, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Eliminar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

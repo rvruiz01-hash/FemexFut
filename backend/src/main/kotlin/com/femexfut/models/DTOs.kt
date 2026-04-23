@@ -44,6 +44,15 @@ data class TournamentResponse(val id: String, val tenantId: String, val name: St
 data class MatchRequest(val tournamentId: String, val homeTeamId: String, val awayTeamId: String, val refereeId: String? = null, val venueId: String? = null, val matchDate: String, val matchday: Int? = null, val notes: String? = null)
 
 @Serializable
+data class UpdateMatchRequest(
+    val matchDate: String? = null,
+    val matchday: Int? = null,
+    val status: String? = null,
+    val homeScore: Int? = null,
+    val awayScore: Int? = null
+)
+
+@Serializable
 data class MatchResponse(val id: String, val tenantId: String, val tournamentId: String, val homeTeamId: String, val awayTeamId: String, val refereeId: String?, val venueId: String?, val matchDate: String, val homeScore: Int, val awayScore: Int, val status: String, val matchday: Int?, val notes: String? = null, val syncVersion: Long = 1, val homeTeamName: String? = null, val awayTeamName: String? = null)
 
 // ── Match Event DTOs ──
