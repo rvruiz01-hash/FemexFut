@@ -1,7 +1,7 @@
 # FemexFut — Modelo de Roles y Multi-Tenancy
 
 **Fecha**: 2026-04-23
-**Estado**: Diseño confirmado, pendiente de implementación
+**Estado**: ✅ Implementado (verificado en código el 2026-09-04 — ver `docs/PROJECT_STATUS.md` para el detalle de qué se confirmó)
 **Engram**: no instalado — este archivo es la fuente de verdad
 
 ---
