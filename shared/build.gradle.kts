@@ -22,6 +22,7 @@ kotlin {
                 // Ktor Client
                 implementation("io.ktor:ktor-client-core:${property("ktor.version")}")
                 implementation("io.ktor:ktor-client-content-negotiation:${property("ktor.version")}")
+                implementation("io.ktor:ktor-client-auth:${property("ktor.version")}")
                 implementation("io.ktor:ktor-serialization-kotlinx-json:${property("ktor.version")}")
 
                 // Kotlinx

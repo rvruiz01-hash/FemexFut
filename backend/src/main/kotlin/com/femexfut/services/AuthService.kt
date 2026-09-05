@@ -14,20 +14,22 @@ class AuthService(config: ApplicationConfig) {
     private val jwtConfig = JwtConfig(config)
 
     fun register(request: RegisterRequest): AuthResponse = transaction {
-        // Validate role strictly — reject unknown roles instead of silently defaulting
+        // Valid roles under the new model
         val roleValue = when (request.role.uppercase()) {
             "SUPER_ADMIN" -> "SUPER_ADMIN"
-            "ADMIN" -> "ADMIN"
-            "REFEREE" -> "REFEREE"
-            "DELEGATE" -> "DELEGATE"
-            "VIEWER" -> "VIEWER"
+            "ADMIN_L1" -> "ADMIN_L1"
+            "ADMIN_L2" -> "ADMIN_L2"
+            "DT" -> "DT"
+            "ARBITRO" -> "ARBITRO"
+            "VISOR" -> "VISOR"
             else -> throw IllegalArgumentException("Invalid role: ${request.role}")
         }
 
-        // Every role except SUPER_ADMIN must belong to a tenant. Without this check,
-        // a registration with no tenantId used to fall through to the seed tenant.
-        if (roleValue != "SUPER_ADMIN" && request.tenantId.isNullOrBlank()) {
-            throw IllegalArgumentException("tenantId is required for role '$roleValue'")
+        // SUPER_ADMIN has no owner. ADMIN_L1 self-references (handled post-insert).
+        // Everyone else must supply an ownerL1Id.
+        // TODO(FASE-2): tighten authorization — register endpoint is open for bootstrap.
+        if (roleValue != "SUPER_ADMIN" && roleValue != "ADMIN_L1" && request.ownerL1Id.isNullOrBlank()) {
+            throw IllegalArgumentException("ownerL1Id is required for role '$roleValue'")
         }
 
         // Check if email exists
@@ -39,9 +41,19 @@ class AuthService(config: ApplicationConfig) {
         val now = OffsetDateTime.now()
         val refreshToken = jwtConfig.generateRefreshToken(userId.toString())
 
+        // Resolve ownerL1Id for the INSERT.
+        //  - SUPER_ADMIN: NULL
+        //  - ADMIN_L1: self-reference (set to its own id)
+        //  - otros: del request
+        val resolvedOwnerL1Id: UUID? = when (roleValue) {
+            "SUPER_ADMIN" -> null
+            "ADMIN_L1" -> userId // auto-referencia
+            else -> UUID.fromString(request.ownerL1Id)
+        }
+
         Users.insert {
             it[id] = userId
-            it[tenantId] = request.tenantId?.let { tid -> UUID.fromString(tid) }
+            it[ownerL1Id] = resolvedOwnerL1Id
             it[email] = request.email
             it[Users.passwordHash] = passwordHash
             it[role] = roleValue
@@ -53,7 +65,7 @@ class AuthService(config: ApplicationConfig) {
             it[lastModifiedAt] = now
         }
 
-        val accessToken = jwtConfig.generateAccessToken(userId.toString(), request.tenantId, request.role)
+        val accessToken = jwtConfig.generateAccessToken(userId.toString(), resolvedOwnerL1Id?.toString(), roleValue)
 
         AuthResponse(
             accessToken = accessToken,
@@ -62,8 +74,8 @@ class AuthService(config: ApplicationConfig) {
                 id = userId.toString(),
                 email = request.email,
                 name = request.name,
-                role = request.role,
-                tenantId = request.tenantId,
+                role = roleValue,
+                ownerL1Id = resolvedOwnerL1Id?.toString(),
                 avatarUrl = null
             )
         )
@@ -80,10 +92,10 @@ class AuthService(config: ApplicationConfig) {
         if (!user[Users.isActive]) throw AuthenticationException("Account is disabled")
 
         val userId = user[Users.id].toString()
-        val tenantId = user[Users.tenantId]?.toString()
+        val ownerL1Id = user[Users.ownerL1Id]?.toString()
         val role = user[Users.role]
 
-        val accessToken = jwtConfig.generateAccessToken(userId, tenantId, role)
+        val accessToken = jwtConfig.generateAccessToken(userId, ownerL1Id, role)
         val refreshToken = jwtConfig.generateRefreshToken(userId)
 
         // Store refresh token
@@ -101,7 +113,7 @@ class AuthService(config: ApplicationConfig) {
                 email = user[Users.email],
                 name = user[Users.name],
                 role = role,
-                tenantId = tenantId,
+                ownerL1Id = ownerL1Id,
                 avatarUrl = user[Users.avatarUrl]
             )
         )
@@ -117,10 +129,10 @@ class AuthService(config: ApplicationConfig) {
         }
 
         val userId = user[Users.id].toString()
-        val tenantId = user[Users.tenantId]?.toString()
+        val ownerL1Id = user[Users.ownerL1Id]?.toString()
         val role = user[Users.role]
 
-        val accessToken = jwtConfig.generateAccessToken(userId, tenantId, role)
+        val accessToken = jwtConfig.generateAccessToken(userId, ownerL1Id, role)
         val newRefreshToken = jwtConfig.generateRefreshToken(userId)
 
         Users.update({ Users.id eq user[Users.id] }) {
@@ -137,7 +149,7 @@ class AuthService(config: ApplicationConfig) {
                 email = user[Users.email],
                 name = user[Users.name],
                 role = role,
-                tenantId = tenantId,
+                ownerL1Id = ownerL1Id,
                 avatarUrl = user[Users.avatarUrl]
             )
         )

@@ -7,11 +7,10 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import kotlinx.serialization.Serializable
 
-/** Wire DTO matching backend PlayerResponse. */
 @Serializable
 data class PlayerRemoteDto(
     val id: String,
-    val tenantId: String,
+    val ownerL1Id: String,
     val teamId: String,
     val name: String,
     val jerseyNumber: Int? = null,
@@ -19,7 +18,6 @@ data class PlayerRemoteDto(
     val birthDate: String? = null,
     val photoUrl: String? = null,
     val curp: String? = null,
-    val isActive: Boolean = true,
     val syncVersion: Long = 1
 )
 
@@ -45,13 +43,8 @@ data class UpdatePlayerRequest(
     val curp: String? = null
 )
 
-/**
- * Remote data source for Player. Talks to /api/v1/players on the backend.
- * Tenant scoping is done server-side via JWT.
- */
 class PlayerApi(private val client: ApiClient) {
 
-    /** Fetches all players for the tenant, optionally filtered by teamId. */
     suspend fun getPlayers(teamId: String? = null): NetworkResult<List<Player>> = safeCall {
         val response = client.httpClient.get("${client.getBaseUrl()}/players") {
             if (teamId != null) parameter("teamId", teamId)
@@ -90,7 +83,7 @@ class PlayerApi(private val client: ApiClient) {
 
 private fun PlayerRemoteDto.toDomain(): Player = Player(
     id = id,
-    tenantId = tenantId,
+    ownerL1Id = ownerL1Id,
     teamId = teamId,
     name = name,
     jerseyNumber = jerseyNumber,
@@ -98,7 +91,6 @@ private fun PlayerRemoteDto.toDomain(): Player = Player(
     birthDate = birthDate,
     photoUrl = photoUrl,
     curp = curp,
-    isActive = isActive,
     syncVersion = syncVersion,
     syncStatus = SyncStatus.SYNCED,
     isDeleted = false

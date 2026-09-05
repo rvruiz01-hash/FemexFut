@@ -12,11 +12,54 @@ data class DashboardStatsDto(
     val matches: Long
 )
 
+@Serializable
+data class DashboardMatchSummaryDto(
+    val id: String,
+    val matchDate: String,
+    val matchday: Int? = null,
+    val tournamentName: String,
+    val homeTeamName: String,
+    val awayTeamName: String,
+    val homeScore: Int,
+    val awayScore: Int,
+    val status: String
+)
+
+@Serializable
+data class TopScorerDto(
+    val playerId: String,
+    val playerName: String,
+    val teamName: String,
+    val goals: Int
+)
+
+@Serializable
+data class DashboardAlertDto(
+    val type: String,
+    val message: String,
+    val count: Int
+)
+
+@Serializable
+data class DashboardOverviewDto(
+    val stats: DashboardStatsDto,
+    val upcomingMatches: List<DashboardMatchSummaryDto> = emptyList(),
+    val recentResults: List<DashboardMatchSummaryDto> = emptyList(),
+    val topScorers: List<TopScorerDto> = emptyList(),
+    val alerts: List<DashboardAlertDto> = emptyList()
+)
+
 class DashboardApi(private val client: ApiClient) {
 
     suspend fun getStats(): NetworkResult<DashboardStatsDto> = safeCall {
         val response = client.httpClient.get("${client.getBaseUrl()}/dashboard/stats")
         response.body<ApiResponse<DashboardStatsDto>>()
+            .toNetworkResult { it }
+    }
+
+    suspend fun getOverview(): NetworkResult<DashboardOverviewDto> = safeCall {
+        val response = client.httpClient.get("${client.getBaseUrl()}/dashboard/overview")
+        response.body<ApiResponse<DashboardOverviewDto>>()
             .toNetworkResult { it }
     }
 

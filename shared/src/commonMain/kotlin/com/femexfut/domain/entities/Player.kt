@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Player(
     val id: String,
-    val tenantId: String,
+    val ownerL1Id: String,
     val teamId: String,
     val name: String,
     val jerseyNumber: Int? = null,
@@ -13,7 +13,6 @@ data class Player(
     val birthDate: String? = null,
     val photoUrl: String? = null,
     val curp: String? = null,
-    val isActive: Boolean = true,
     val syncVersion: Long = 1,
     val syncStatus: SyncStatus = SyncStatus.SYNCED,
     val isDeleted: Boolean = false

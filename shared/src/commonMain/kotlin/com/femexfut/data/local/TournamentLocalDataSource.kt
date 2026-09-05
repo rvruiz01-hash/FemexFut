@@ -16,24 +16,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 
 /**
- * Local cache for Tournament backed by SQLDelight.
- *
- * Phase 1 (current): NOT wired into the active TournamentRepository. Kept for
- * reference and to preserve the offline-first infrastructure (sync columns,
- * queries) that Phase 2 will activate.
- *
- * Phase 2 (planned): TournamentRepositoryImpl will combine this with
- * TournamentApi to provide offline-first reads (observe local), queued writes
- * (insert local PENDING + enqueue), and reactive UI updates when the
- * SyncManager pulls server changes.
+ * Cache local de Tournament. Adaptado al schema nuevo: owner_l1_id (renombrado),
+ * sin season_id (eliminado del schema).
  */
 class TournamentLocalDataSource(
     private val database: FemexFutDatabase
 ) {
     private val queries get() = database.tournamentQueries
 
-    fun observeTournaments(tenantId: String): Flow<List<Tournament>> {
-        return queries.getTournamentsByTenant(tenantId)
+    fun observeTournaments(ownerL1Id: String): Flow<List<Tournament>> {
+        return queries.getTournamentsByOwnerL1(ownerL1Id)
             .asFlow()
             .mapToList(Dispatchers.IO)
             .map { list -> list.map { it.toDomain() } }
@@ -50,8 +42,7 @@ class TournamentLocalDataSource(
         val now = Clock.System.now().toString()
         queries.insertTournament(
             id = tournament.id,
-            tenant_id = tournament.tenantId,
-            season_id = tournament.seasonId,
+            owner_l1_id = tournament.ownerL1Id,
             name = tournament.name,
             format = tournament.format.name,
             status = tournament.status.name,
@@ -102,8 +93,7 @@ class TournamentLocalDataSource(
 private fun com.femexfut.db.TournamentEntity.toDomain(): Tournament {
     return Tournament(
         id = id,
-        tenantId = tenant_id,
-        seasonId = season_id,
+        ownerL1Id = owner_l1_id,
         name = name,
         format = try { TournamentFormat.valueOf(format) } catch (_: Exception) { TournamentFormat.LEAGUE },
         status = try { TournamentStatus.valueOf(status) } catch (_: Exception) { TournamentStatus.DRAFT },

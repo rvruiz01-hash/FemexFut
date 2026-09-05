@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '../store/authStore'
 import { authApi } from '../services/api'
 
@@ -9,6 +10,7 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const setAuth = useAuthStore((s) => s.setAuth)
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -18,8 +20,21 @@ export default function LoginPage() {
     try {
       const res = await authApi.login(email, password)
       const { accessToken, refreshToken, user } = res.data.data
+      // Defensa: si quedó algo en cache de una sesión anterior (ej: cerraron
+      // el tab sin logout), lo limpiamos antes de mostrar la nueva sesión.
+      queryClient.clear()
       setAuth(accessToken, refreshToken, user)
-      navigate('/')
+      // Redirección por rol → cada uno va a su "home" natural.
+      const home = (() => {
+        switch (user.role) {
+          case 'SUPER_ADMIN': return '/organizations'
+          case 'DT': return '/teams'
+          case 'ARBITRO': return '/matches'
+          case 'VISOR': return '/tournaments'
+          default: return '/' // ADMIN_L1, ADMIN_L2
+        }
+      })()
+      navigate(home)
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { error?: string } } }
       setError(axiosErr.response?.data?.error || 'Error al iniciar sesion')

@@ -19,12 +19,31 @@ fun Route.playerRoutes() {
     authenticate("auth-jwt") {
         route("/players") {
             get {
-                val tenantId = call.getTenantId()
+                val ownerL1Id = call.getOwnerL1Id()
+                val userId = call.getUserId()
+                val role = call.getUserRole()
                 val teamId = call.request.queryParameters["teamId"]?.let { UUID.fromString(it) }
                 val players = transaction {
-                    val query = Players.selectAll().where { (Players.tenantId eq tenantId) and (Players.isDeleted eq false) }
+                    val query = Players.selectAll().where { (Players.ownerL1Id eq ownerL1Id) and (Players.isDeleted eq false) }
                     if (teamId != null) {
                         query.andWhere { Players.teamId eq teamId }
+                    }
+                    when (role) {
+                        "DT" -> query.andWhere {
+                            Players.teamId inSubQuery (
+                                DtTeams.select(DtTeams.teamId).where { DtTeams.userId eq userId }
+                            )
+                        }
+                        "VISOR" -> query.andWhere {
+                            Players.teamId inSubQuery (
+                                Teams.select(Teams.id).where {
+                                    Teams.tournamentId inSubQuery (
+                                        VisorTournaments.select(VisorTournaments.tournamentId)
+                                            .where { VisorTournaments.userId eq userId }
+                                    )
+                                }
+                            )
+                        }
                     }
                     query.map { it.toPlayerResponse() }
                 }
@@ -32,14 +51,16 @@ fun Route.playerRoutes() {
             }
 
             post {
-                val tenantId = call.getTenantId()
+                val ownerL1Id = call.getOwnerL1Id()
                 val userId = call.getUserId()
                 val request = call.receive<PlayerRequest>()
+                // Permitir L1/L2/SUPER siempre, o DT si el team destino está en sus dt_teams.
+                call.requireDtOrFullAdmin(UUID.fromString(request.teamId))
                 val now = OffsetDateTime.now()
 
                 val player = transaction {
                     val playerId = Players.insert {
-                        it[Players.tenantId] = tenantId
+                        it[Players.ownerL1Id] = ownerL1Id
                         it[teamId] = UUID.fromString(request.teamId)
                         it[name] = request.name
                         it[jerseyNumber] = request.jerseyNumber
@@ -50,6 +71,7 @@ fun Route.playerRoutes() {
                         it[createdAt] = now
                         it[updatedAt] = now
                         it[lastModifiedAt] = now
+                        it[createdBy] = userId
                         it[lastModifiedBy] = userId
                     } get Players.id
 
@@ -59,11 +81,18 @@ fun Route.playerRoutes() {
             }
 
             delete("/{id}") {
-                val tenantId = call.getTenantId()
+                val ownerL1Id = call.getOwnerL1Id()
                 val playerId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing player ID"))
                 val now = OffsetDateTime.now()
+                // Lookup del team del player para validar ownership de DT
+                val existingTeamId = transaction {
+                    Players.selectAll()
+                        .where { (Players.id eq playerId) and (Players.ownerL1Id eq ownerL1Id) }
+                        .firstOrNull()?.get(Players.teamId)
+                } ?: throw NotFoundException("Player not found")
+                call.requireDtOrFullAdmin(existingTeamId)
                 transaction {
-                    val updated = Players.update({ (Players.id eq playerId) and (Players.tenantId eq tenantId) }) {
+                    val updated = Players.update({ (Players.id eq playerId) and (Players.ownerL1Id eq ownerL1Id) }) {
                         it[isDeleted] = true
                         it[updatedAt] = now
                         it[lastModifiedAt] = now
@@ -74,14 +103,26 @@ fun Route.playerRoutes() {
             }
 
             put("/{id}") {
-                val tenantId = call.getTenantId()
+                val ownerL1Id = call.getOwnerL1Id()
                 val userId = call.getUserId()
                 val playerId = UUID.fromString(call.parameters["id"] ?: throw IllegalArgumentException("Missing player ID"))
                 val request = call.receive<PlayerRequest>()
                 val now = OffsetDateTime.now()
+                // Lookup del team actual del player para validar (DT no puede mover players a otro team que no sea suyo)
+                val existingTeamId = transaction {
+                    Players.selectAll()
+                        .where { (Players.id eq playerId) and (Players.ownerL1Id eq ownerL1Id) }
+                        .firstOrNull()?.get(Players.teamId)
+                } ?: throw NotFoundException("Player not found")
+                call.requireDtOrFullAdmin(existingTeamId)
+                // Si DT intenta cambiar el team a uno que no es suyo → 403
+                val newTeamId = UUID.fromString(request.teamId)
+                if (newTeamId != existingTeamId) {
+                    call.requireDtOrFullAdmin(newTeamId)
+                }
 
                 val player = transaction {
-                    val updated = Players.update({ (Players.id eq playerId) and (Players.tenantId eq tenantId) }) {
+                    val updated = Players.update({ (Players.id eq playerId) and (Players.ownerL1Id eq ownerL1Id) }) {
                         it[teamId] = UUID.fromString(request.teamId)
                         it[name] = request.name
                         it[jerseyNumber] = request.jerseyNumber
@@ -102,11 +143,33 @@ fun Route.playerRoutes() {
         }
 
         get("/teams/{teamId}/players") {
-            val tenantId = call.getTenantId()
+            val ownerL1Id = call.getOwnerL1Id()
+            val userId = call.getUserId()
+            val role = call.getUserRole()
             val teamId = UUID.fromString(call.parameters["teamId"] ?: throw IllegalArgumentException("Missing team ID"))
+            // Para DT/VISOR validamos que el team pedido esté en su scope; si no, 403.
+            transaction {
+                when (role) {
+                    "DT" -> {
+                        val ok = DtTeams.selectAll()
+                            .where { (DtTeams.userId eq userId) and (DtTeams.teamId eq teamId) }.any()
+                        if (!ok) throw com.femexfut.config.AuthorizationException("Equipo no asignado")
+                    }
+                    "VISOR" -> {
+                        val ok = Teams.selectAll().where {
+                            (Teams.id eq teamId) and
+                            (Teams.tournamentId inSubQuery (
+                                VisorTournaments.select(VisorTournaments.tournamentId)
+                                    .where { VisorTournaments.userId eq userId }
+                            ))
+                        }.any()
+                        if (!ok) throw com.femexfut.config.AuthorizationException("Equipo no asignado")
+                    }
+                }
+            }
             val players = transaction {
                 Players.selectAll().where {
-                    (Players.tenantId eq tenantId) and (Players.teamId eq teamId) and (Players.isDeleted eq false)
+                    (Players.ownerL1Id eq ownerL1Id) and (Players.teamId eq teamId) and (Players.isDeleted eq false)
                 }.map { it.toPlayerResponse() }
             }
             call.respond(ApiResponse(success = true, data = players))
@@ -116,13 +179,12 @@ fun Route.playerRoutes() {
 
 private fun ResultRow.toPlayerResponse() = PlayerResponse(
     id = this[Players.id].toString(),
-    tenantId = this[Players.tenantId].toString(),
+    ownerL1Id = this[Players.ownerL1Id].toString(),
     teamId = this[Players.teamId].toString(),
     name = this[Players.name],
     jerseyNumber = this[Players.jerseyNumber],
     position = this[Players.position],
     birthDate = this[Players.birthDate]?.toString(),
     photoUrl = this[Players.photoUrl],
-    curp = this[Players.curp],
-    isActive = this[Players.isActive]
+    curp = this[Players.curp]
 )

@@ -1,6 +1,6 @@
 package com.femexfut.routes
 
-import com.femexfut.middleware.getTenantId
+import com.femexfut.middleware.getOwnerL1Id
 import com.femexfut.models.ApiResponse
 import com.femexfut.services.SyncOperationData
 import com.femexfut.services.SyncService
@@ -23,15 +23,15 @@ fun Route.syncRoutes(syncService: SyncService = SyncService()) {
             /**
              * GET /sync/pull?table=teams&since=0
              * Returns all rows in the table where sync_version > since,
-             * filtered by the caller's tenantId from JWT.
+             * filtered by the caller's ownerL1Id from JWT.
              */
             get("/pull") {
-                val tenantId = call.getTenantId()
+                val ownerL1Id = call.getOwnerL1Id()
                 val table = call.request.queryParameters["table"]
                     ?: throw IllegalArgumentException("Missing 'table' parameter")
                 val since = call.request.queryParameters["since"]?.toLongOrNull() ?: 0L
 
-                val result = syncService.pullChanges(table, tenantId.toString(), since)
+                val result = syncService.pullChanges(table, ownerL1Id.toString(), since)
                 call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = result))
             }
 
@@ -41,10 +41,10 @@ fun Route.syncRoutes(syncService: SyncService = SyncService()) {
              * Applies client changes, detects conflicts via version comparison.
              */
             post("/push") {
-                val tenantId = call.getTenantId()
+                val ownerL1Id = call.getOwnerL1Id()
                 val body = call.receive<SyncPushBody>()
 
-                val result = syncService.pushChanges(body.table, tenantId.toString(), body.operations)
+                val result = syncService.pushChanges(body.table, ownerL1Id.toString(), body.operations)
                 call.respond(HttpStatusCode.OK, ApiResponse(success = true, data = result))
             }
 
@@ -54,11 +54,11 @@ fun Route.syncRoutes(syncService: SyncService = SyncService()) {
              * to know if they're behind).
              */
             get("/status") {
-                val tenantId = call.getTenantId()
+                val ownerL1Id = call.getOwnerL1Id()
                 val tables = listOf("teams", "players", "tournaments", "matches", "match_events")
                 val versions = tables.associateWith { table ->
                     try {
-                        val result = syncService.pullChanges(table, tenantId.toString(), Long.MAX_VALUE - 1)
+                        val result = syncService.pullChanges(table, ownerL1Id.toString(), Long.MAX_VALUE - 1)
                         result.latestVersion
                     } catch (_: Exception) { 0L }
                 }

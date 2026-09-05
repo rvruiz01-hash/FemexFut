@@ -1,26 +1,19 @@
 package com.femexfut.network
 
-import com.femexfut.domain.entities.EventType
 import com.femexfut.domain.entities.Match
-import com.femexfut.domain.entities.MatchEvent
 import com.femexfut.domain.entities.MatchStatus
 import com.femexfut.domain.entities.SyncStatus
 import io.ktor.client.call.*
 import io.ktor.client.request.*
 import kotlinx.serialization.Serializable
 
-/**
- * Wire DTOs for the /matches endpoints. Kept separate from the domain Match
- * so the wire format can evolve without touching domain logic.
- */
 @Serializable
 data class MatchRemoteDto(
     val id: String,
-    val tenantId: String,
+    val ownerL1Id: String,
     val tournamentId: String,
     val homeTeamId: String,
     val awayTeamId: String,
-    val refereeId: String? = null,
     val venueId: String? = null,
     val matchDate: String,
     val homeScore: Int = 0,
@@ -30,7 +23,14 @@ data class MatchRemoteDto(
     val notes: String? = null,
     val syncVersion: Long = 1,
     val homeTeamName: String? = null,
-    val awayTeamName: String? = null
+    val awayTeamName: String? = null,
+    val refereeUserIds: List<String> = emptyList(),
+    val startersPerTeam: Int? = null,
+    val substitutions: String = "3",
+    val periodMinutes: Int = 45,
+    val substitutesCount: Int? = null,
+    val requiresBackupGoalkeeper: Boolean = true,
+    val minStaffCount: Int = 1
 )
 
 @Serializable
@@ -39,10 +39,15 @@ data class CreateMatchRequest(
     val homeTeamId: String,
     val awayTeamId: String,
     val matchDate: String,
-    val matchday: Int? = null,
-    val refereeId: String? = null,
+    val matchday: Int,                            // V3: jornada requerida
     val venueId: String? = null,
-    val notes: String? = null
+    val notes: String? = null,
+    val startersPerTeam: Int? = null,             // null → backend hereda del torneo
+    val substitutions: String? = null,
+    val periodMinutes: Int? = null,
+    val substitutesCount: Int? = null,
+    val requiresBackupGoalkeeper: Boolean? = null,
+    val minStaffCount: Int? = null
 )
 
 @Serializable
@@ -51,18 +56,15 @@ data class UpdateMatchRequest(
     val matchday: Int? = null,
     val status: String? = null,
     val homeScore: Int? = null,
-    val awayScore: Int? = null
+    val awayScore: Int? = null,
+    val startersPerTeam: Int? = null,
+    val substitutions: String? = null,
+    val periodMinutes: Int? = null,
+    val substitutesCount: Int? = null,
+    val requiresBackupGoalkeeper: Boolean? = null,
+    val minStaffCount: Int? = null
 )
 
-/**
- * Remote data source for Match. Talks to the Ktor backend over HTTP.
- *
- * Notes:
- *  - Tenant scoping is done by the backend reading the JWT.
- *  - Backend generates the UUID on POST and returns the full record.
- *  - The response includes homeTeamName and awayTeamName resolved via JOIN
- *    on the backend, so the UI never needs to cross-reference the team list.
- */
 class MatchApi(private val client: ApiClient) {
 
     suspend fun getMatches(tournamentId: String? = null): NetworkResult<List<Match>> = safeCall {
@@ -73,6 +75,12 @@ class MatchApi(private val client: ApiClient) {
         val response = client.httpClient.get(url)
         response.body<ApiResponse<List<MatchRemoteDto>>>()
             .toNetworkResult { list -> list.map { it.toDomain() } }
+    }
+
+    suspend fun getMatchById(id: String): NetworkResult<Match> = safeCall {
+        val response = client.httpClient.get("${client.getBaseUrl()}/matches/$id")
+        response.body<ApiResponse<MatchRemoteDto>>()
+            .toNetworkResult { it.toDomain() }
     }
 
     suspend fun createMatch(request: CreateMatchRequest): NetworkResult<Match> = safeCall {
@@ -106,11 +114,10 @@ class MatchApi(private val client: ApiClient) {
 
 private fun MatchRemoteDto.toDomain(): Match = Match(
     id = id,
-    tenantId = tenantId,
+    ownerL1Id = ownerL1Id,
     tournamentId = tournamentId,
     homeTeamId = homeTeamId,
     awayTeamId = awayTeamId,
-    refereeId = refereeId,
     venueId = venueId,
     matchDate = matchDate,
     homeScore = homeScore,
@@ -121,9 +128,15 @@ private fun MatchRemoteDto.toDomain(): Match = Match(
     syncVersion = syncVersion,
     syncStatus = SyncStatus.SYNCED,
     isDeleted = false,
-    // Nombres resueltos en el backend — se guardan en el domain como campos extra
     homeTeamName = homeTeamName,
-    awayTeamName = awayTeamName
+    awayTeamName = awayTeamName,
+    refereeUserIds = refereeUserIds,
+    startersPerTeam = startersPerTeam,
+    substitutions = substitutions,
+    periodMinutes = periodMinutes,
+    substitutesCount = substitutesCount,
+    requiresBackupGoalkeeper = requiresBackupGoalkeeper,
+    minStaffCount = minStaffCount
 )
 
 private inline fun <DTO, T> ApiResponse<DTO>.toNetworkResult(

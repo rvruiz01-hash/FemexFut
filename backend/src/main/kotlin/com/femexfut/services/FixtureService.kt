@@ -1,9 +1,6 @@
 package com.femexfut.services
 
 import com.femexfut.models.*
-import kotlinx.datetime.Clock
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.transactions.transaction
@@ -13,7 +10,23 @@ import java.util.UUID
 @Serializable
 data class GenerateFixturesRequest(
     val tournamentId: String,
-    val doubleRound: Boolean = true
+    val doubleRound: Boolean = true,
+    // V3: si el cliente manda estos campos, override los defaults del torneo.
+    // Pensado para el modal "Generar Jornadas" donde el user define los
+    // 3 valores explícitamente para todos los partidos a generar.
+    val startersPerTeam: Int? = null,
+    val substitutions: String? = null,
+    val periodMinutes: Int? = null,
+    // V4: lineup format overrides para todos los partidos generados.
+    val substitutesCount: Int? = null,
+    val requiresBackupGoalkeeper: Boolean? = null,
+    val minStaffCount: Int? = null
+)
+
+@Serializable
+data class GenerateFixturesResponse(
+    val matchesCreated: Int,
+    val matches: List<MatchResponse>
 )
 
 @Serializable
@@ -37,15 +50,38 @@ class FixtureService {
      * Generate round-robin fixtures for a tournament.
      * Creates Match rows in the database.
      */
-    fun generateFixtures(tournamentId: String, tenantId: String, userId: String, doubleRound: Boolean = true): List<MatchResponse> = transaction {
-        val tid = UUID.fromString(tenantId)
+    fun generateFixtures(
+        tournamentId: String,
+        ownerL1Id: String,
+        userId: String,
+        doubleRound: Boolean = true,
+        startersOverride: Int? = null,
+        substitutionsOverride: String? = null,
+        periodOverride: Int? = null,
+        substitutesCountOverride: Int? = null,
+        requiresBackupGoalkeeperOverride: Boolean? = null,
+        minStaffCountOverride: Int? = null
+    ): List<MatchResponse> = transaction {
+        val oid = UUID.fromString(ownerL1Id)
         val tourId = UUID.fromString(tournamentId)
         val now = OffsetDateTime.now()
 
-        // Get teams enrolled in this tournament (from tournament_teams junction or all active teams)
-        // For now, get all active teams for the tenant
+        // V3: si el caller manda override (modal), usamos esos valores; si no,
+        // caemos a los defaults configurados en el torneo.
+        val tourRow = Tournaments.selectAll().where { Tournaments.id eq tourId }.firstOrNull()
+            ?: throw IllegalArgumentException("Tournament not found")
+        val defaultStarters = startersOverride ?: tourRow[Tournaments.startersPerTeam]
+        val defaultSubs = substitutionsOverride ?: tourRow[Tournaments.substitutions]
+        val defaultPeriod = periodOverride ?: tourRow[Tournaments.periodMinutes]
+        // V4
+        val defaultSubsCount = substitutesCountOverride ?: tourRow[Tournaments.substitutesCount]
+        val defaultReqBackupGk = requiresBackupGoalkeeperOverride ?: tourRow[Tournaments.requiresBackupGoalkeeper]
+        val defaultMinStaff = minStaffCountOverride ?: tourRow[Tournaments.minStaffCount]
+
+        // Un team pertenece a UN torneo (Teams.tournament_id), ya no hay tabla
+        // tournament_teams. Filtramos equipos por ese FK.
         val teamIds = Teams.selectAll().where {
-            (Teams.tenantId eq tid) and (Teams.isDeleted eq false) and (Teams.isActive eq true)
+            (Teams.ownerL1Id eq oid) and (Teams.tournamentId eq tourId) and (Teams.isDeleted eq false)
         }.map { it[Teams.id] }
 
         require(teamIds.size >= 2) { "Se necesitan al menos 2 equipos para generar jornadas" }
@@ -96,7 +132,7 @@ class FixtureService {
             val matchId = UUID.randomUUID()
             Matches.insert {
                 it[id] = matchId
-                it[Matches.tenantId] = tid
+                it[Matches.ownerL1Id] = oid
                 it[Matches.tournamentId] = tourId
                 it[homeTeamId] = homeId
                 it[awayTeamId] = awayId
@@ -105,28 +141,52 @@ class FixtureService {
                 it[awayScore] = 0
                 it[status] = "SCHEDULED"
                 it[Matches.matchday] = matchday
+                // V3: heredar defaults del torneo.
+                it[Matches.startersPerTeam] = defaultStarters
+                it[Matches.substitutions] = defaultSubs
+                it[Matches.periodMinutes] = defaultPeriod
+                it[Matches.substitutesCount] = defaultSubsCount
+                it[Matches.requiresBackupGoalkeeper] = defaultReqBackupGk
+                it[Matches.minStaffCount] = defaultMinStaff
                 it[createdAt] = now
                 it[updatedAt] = now
                 it[syncVersion] = 1
                 it[lastModifiedAt] = now
+                it[createdBy] = UUID.fromString(userId)
                 it[lastModifiedBy] = UUID.fromString(userId)
                 it[isDeleted] = false
             }
 
+            // V6: cédula arbitral PENDING para cada match generado.
+            MatchRefereeSheets.insert {
+                it[MatchRefereeSheets.matchId] = matchId
+                it[status] = "PENDING"
+                it[createdAt] = now
+                it[updatedAt] = now
+                it[lastModifiedAt] = now
+                it[createdBy] = UUID.fromString(userId)
+                it[lastModifiedBy] = UUID.fromString(userId)
+            }
+
             MatchResponse(
                 id = matchId.toString(),
-                tenantId = tenantId,
+                ownerL1Id = ownerL1Id,
                 tournamentId = tournamentId,
                 homeTeamId = homeId.toString(),
                 awayTeamId = awayId.toString(),
-                refereeId = null,
                 venueId = null,
                 matchDate = now.toString(),
                 homeScore = 0,
                 awayScore = 0,
                 status = "SCHEDULED",
                 matchday = matchday,
-                syncVersion = 1
+                syncVersion = 1,
+                startersPerTeam = defaultStarters,
+                substitutions = defaultSubs,
+                periodMinutes = defaultPeriod,
+                substitutesCount = defaultSubsCount,
+                requiresBackupGoalkeeper = defaultReqBackupGk,
+                minStaffCount = defaultMinStaff
             )
         }
 
@@ -142,24 +202,21 @@ class FixtureService {
     /**
      * Calculate standings for a tournament from its finished matches.
      */
-    fun getStandings(tournamentId: String, tenantId: String): List<StandingRow> = transaction {
-        val tid = UUID.fromString(tenantId)
+    fun getStandings(tournamentId: String, ownerL1Id: String): List<StandingRow> = transaction {
+        val oid = UUID.fromString(ownerL1Id)
         val tourId = UUID.fromString(tournamentId)
 
-        // Get all finished matches for this tournament
         val matches = Matches.selectAll().where {
             (Matches.tournamentId eq tourId) and
-            (Matches.tenantId eq tid) and
+            (Matches.ownerL1Id eq oid) and
             (Matches.status eq "FINISHED") and
             (Matches.isDeleted eq false)
         }.toList()
 
-        // Get team names
         val teamNameMap = Teams.selectAll().where {
-            (Teams.tenantId eq tid) and (Teams.isDeleted eq false)
+            (Teams.ownerL1Id eq oid) and (Teams.isDeleted eq false)
         }.associate { it[Teams.id].toString() to it[Teams.name] }
 
-        // Calculate standings
         val standingsMap = mutableMapOf<String, MutableStandingData>()
 
         for (row in matches) {
@@ -185,7 +242,6 @@ class FixtureService {
             }
         }
 
-        // Sort and assign positions
         val sorted = standingsMap.entries.sortedWith(
             compareByDescending<Map.Entry<String, MutableStandingData>> { it.value.points }
                 .thenByDescending { it.value.goalsFor - it.value.goalsAgainst }

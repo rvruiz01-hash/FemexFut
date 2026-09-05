@@ -5,8 +5,18 @@ interface User {
   email: string
   name: string
   role: string
-  tenantId: string | null
+  ownerL1Id: string | null
   avatarUrl: string | null
+}
+
+/**
+ * Sólo relevante cuando el user logueado es SUPER_ADMIN.
+ * Cuando hay valor, todas las requests inyectan el header X-Impersonate-L1
+ * para que el backend resuelva el ownerL1Id efectivo a esta org.
+ */
+interface Impersonation {
+  l1Id: string
+  organizationName: string
 }
 
 interface AuthState {
@@ -14,8 +24,16 @@ interface AuthState {
   refreshToken: string | null
   user: User | null
   isAuthenticated: boolean
+  impersonation: Impersonation | null
   setAuth: (accessToken: string, refreshToken: string, user: User) => void
   logout: () => void
+  startImpersonation: (l1Id: string, organizationName: string) => void
+  stopImpersonation: () => void
+}
+
+const loadImpersonation = (): Impersonation | null => {
+  const raw = localStorage.getItem('impersonation')
+  return raw ? JSON.parse(raw) : null
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -23,6 +41,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   refreshToken: localStorage.getItem('refreshToken'),
   user: localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user')!) : null,
   isAuthenticated: !!localStorage.getItem('accessToken'),
+  impersonation: loadImpersonation(),
 
   setAuth: (accessToken, refreshToken, user) => {
     localStorage.setItem('accessToken', accessToken)
@@ -35,6 +54,18 @@ export const useAuthStore = create<AuthState>((set) => ({
     localStorage.removeItem('accessToken')
     localStorage.removeItem('refreshToken')
     localStorage.removeItem('user')
-    set({ accessToken: null, refreshToken: null, user: null, isAuthenticated: false })
+    localStorage.removeItem('impersonation')
+    set({ accessToken: null, refreshToken: null, user: null, isAuthenticated: false, impersonation: null })
+  },
+
+  startImpersonation: (l1Id, organizationName) => {
+    const imp = { l1Id, organizationName }
+    localStorage.setItem('impersonation', JSON.stringify(imp))
+    set({ impersonation: imp })
+  },
+
+  stopImpersonation: () => {
+    localStorage.removeItem('impersonation')
+    set({ impersonation: null })
   },
 }))

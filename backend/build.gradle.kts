@@ -56,6 +56,12 @@ dependencies {
     // Logging
     implementation("ch.qos.logback:logback-classic:1.5.12")
 
+    // PDF generation (cédula arbitral — Fase D-4)
+    implementation("com.github.librepdf:openpdf:2.0.3")
+
+    // Email (cédula arbitral — Fase D-5)
+    implementation("org.simplejavamail:simple-java-mail:8.12.0")
+
     // Testing
     testImplementation("io.ktor:ktor-server-test-host:$ktorVersion")
     testImplementation("org.jetbrains.kotlin:kotlin-test:$kotlinVersion")

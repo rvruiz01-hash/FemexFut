@@ -8,7 +8,13 @@ import kotlinx.serialization.Serializable
 data class LoginRequest(val email: String, val password: String)
 
 @Serializable
-data class RegisterRequest(val email: String, val password: String, val name: String, val tenantId: String? = null, val role: String = "VIEWER")
+data class RegisterRequest(
+    val email: String,
+    val password: String,
+    val name: String,
+    val ownerL1Id: String? = null,
+    val role: String = "VISOR"
+)
 
 @Serializable
 data class RefreshRequest(val refreshToken: String)
@@ -17,7 +23,14 @@ data class RefreshRequest(val refreshToken: String)
 data class AuthResponseData(val accessToken: String, val refreshToken: String, val user: UserData)
 
 @Serializable
-data class UserData(val id: String, val email: String, val name: String, val role: String, val tenantId: String?, val avatarUrl: String?)
+data class UserData(
+    val id: String,
+    val email: String,
+    val name: String,
+    val role: String,
+    val ownerL1Id: String?,
+    val avatarUrl: String?
+)
 
 class AuthApi(private val client: ApiClient) {
 
@@ -37,10 +50,10 @@ class AuthApi(private val client: ApiClient) {
         }
     }
 
-    suspend fun register(email: String, password: String, name: String, tenantId: String? = null): NetworkResult<AuthResponseData> {
+    suspend fun register(email: String, password: String, name: String, ownerL1Id: String? = null): NetworkResult<AuthResponseData> {
         return try {
             val response = client.httpClient.post("${client.getBaseUrl()}/auth/register") {
-                setBody(RegisterRequest(email, password, name, tenantId))
+                setBody(RegisterRequest(email, password, name, ownerL1Id))
             }
             val body = response.body<ApiResponse<AuthResponseData>>()
             if (body.success && body.data != null) {

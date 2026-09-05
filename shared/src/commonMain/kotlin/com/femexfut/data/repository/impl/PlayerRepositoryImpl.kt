@@ -30,7 +30,7 @@ class PlayerRepositoryImpl(
 
     private val refreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    override fun getPlayersByTenant(tenantId: String): Flow<List<Player>> {
+    override fun getPlayersByOwnerL1(ownerL1Id: String): Flow<List<Player>> {
         return refreshTrigger
             .onStart { emit(Unit) }
             .map {

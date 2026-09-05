@@ -1,9 +1,6 @@
 package com.femexfut.services
 
 import com.femexfut.models.*
-import kotlinx.datetime.Clock
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -44,26 +41,18 @@ class SyncService {
         encodeDefaults = true
     }
 
-    /**
-     * Pull changes from a specific table where sync_version > sinceVersion
-     * filtered by tenantId. Returns JSON representations of changed rows.
-     */
-    fun pullChanges(table: String, tenantId: String, sinceVersion: Long): SyncPullResult = transaction {
+    fun pullChanges(table: String, ownerL1Id: String, sinceVersion: Long): SyncPullResult = transaction {
         when (table) {
-            "teams" -> pullTeams(tenantId, sinceVersion)
-            "players" -> pullPlayers(tenantId, sinceVersion)
-            "tournaments" -> pullTournaments(tenantId, sinceVersion)
-            "matches" -> pullMatches(tenantId, sinceVersion)
-            "match_events" -> pullMatchEvents(tenantId, sinceVersion)
+            "teams" -> pullTeams(ownerL1Id, sinceVersion)
+            "players" -> pullPlayers(ownerL1Id, sinceVersion)
+            "tournaments" -> pullTournaments(ownerL1Id, sinceVersion)
+            "matches" -> pullMatches(ownerL1Id, sinceVersion)
+            "match_events" -> pullMatchEvents(ownerL1Id, sinceVersion)
             else -> throw IllegalArgumentException("Unknown table: $table")
         }
     }
 
-    /**
-     * Push changes from client to server.
-     * Uses last-write-wins: if serverVersion > clientVersion, it's a conflict.
-     */
-    fun pushChanges(table: String, tenantId: String, operations: List<SyncOperationData>): SyncPushResult = transaction {
+    fun pushChanges(table: String, ownerL1Id: String, operations: List<SyncOperationData>): SyncPushResult = transaction {
         var accepted = 0
         val conflicts = mutableListOf<SyncConflictResult>()
         val now = OffsetDateTime.now()
@@ -80,7 +69,7 @@ class SyncService {
                             serverData = teamRowToJson(existing)
                         ))
                     } else {
-                        applyTeamOperation(op, tenantId, now)
+                        applyTeamOperation(op, ownerL1Id, now)
                         accepted++
                     }
                 }
@@ -94,7 +83,7 @@ class SyncService {
                             serverData = playerRowToJson(existing)
                         ))
                     } else {
-                        applyPlayerOperation(op, tenantId, now)
+                        applyPlayerOperation(op, ownerL1Id, now)
                         accepted++
                     }
                 }
@@ -108,7 +97,7 @@ class SyncService {
                             serverData = tournamentRowToJson(existing)
                         ))
                     } else {
-                        applyTournamentOperation(op, tenantId, now)
+                        applyTournamentOperation(op, ownerL1Id, now)
                         accepted++
                     }
                 }
@@ -122,7 +111,7 @@ class SyncService {
                             serverData = matchRowToJson(existing)
                         ))
                     } else {
-                        applyMatchOperation(op, tenantId, now)
+                        applyMatchOperation(op, ownerL1Id, now)
                         accepted++
                     }
                 }
@@ -148,10 +137,10 @@ class SyncService {
 
     // ── Pull helpers ──
 
-    private fun pullTeams(tenantId: String, since: Long): SyncPullResult {
-        val tid = UUID.fromString(tenantId)
+    private fun pullTeams(ownerL1Id: String, since: Long): SyncPullResult {
+        val oid = UUID.fromString(ownerL1Id)
         val rows = Teams.selectAll().where {
-            (Teams.tenantId eq tid) and (Teams.syncVersion greater since)
+            (Teams.ownerL1Id eq oid) and (Teams.syncVersion greater since)
         }.toList()
 
         val changes = rows.map { teamRowToJson(it) }
@@ -160,10 +149,10 @@ class SyncService {
         return SyncPullResult("teams", changes, latest)
     }
 
-    private fun pullPlayers(tenantId: String, since: Long): SyncPullResult {
-        val tid = UUID.fromString(tenantId)
+    private fun pullPlayers(ownerL1Id: String, since: Long): SyncPullResult {
+        val oid = UUID.fromString(ownerL1Id)
         val rows = Players.selectAll().where {
-            (Players.tenantId eq tid) and (Players.syncVersion greater since)
+            (Players.ownerL1Id eq oid) and (Players.syncVersion greater since)
         }.toList()
 
         val changes = rows.map { playerRowToJson(it) }
@@ -172,10 +161,10 @@ class SyncService {
         return SyncPullResult("players", changes, latest)
     }
 
-    private fun pullTournaments(tenantId: String, since: Long): SyncPullResult {
-        val tid = UUID.fromString(tenantId)
+    private fun pullTournaments(ownerL1Id: String, since: Long): SyncPullResult {
+        val oid = UUID.fromString(ownerL1Id)
         val rows = Tournaments.selectAll().where {
-            (Tournaments.tenantId eq tid) and (Tournaments.syncVersion greater since)
+            (Tournaments.ownerL1Id eq oid) and (Tournaments.syncVersion greater since)
         }.toList()
 
         val changes = rows.map { tournamentRowToJson(it) }
@@ -184,10 +173,10 @@ class SyncService {
         return SyncPullResult("tournaments", changes, latest)
     }
 
-    private fun pullMatches(tenantId: String, since: Long): SyncPullResult {
-        val tid = UUID.fromString(tenantId)
+    private fun pullMatches(ownerL1Id: String, since: Long): SyncPullResult {
+        val oid = UUID.fromString(ownerL1Id)
         val rows = Matches.selectAll().where {
-            (Matches.tenantId eq tid) and (Matches.syncVersion greater since)
+            (Matches.ownerL1Id eq oid) and (Matches.syncVersion greater since)
         }.toList()
 
         val changes = rows.map { matchRowToJson(it) }
@@ -196,10 +185,10 @@ class SyncService {
         return SyncPullResult("matches", changes, latest)
     }
 
-    private fun pullMatchEvents(tenantId: String, since: Long): SyncPullResult {
-        // Match events don't have tenantId directly, so join through matches
+    private fun pullMatchEvents(ownerL1Id: String, since: Long): SyncPullResult {
+        // Match events no tienen ownerL1Id directo → joinear por Matches
         val rows = (MatchEvents innerJoin Matches).selectAll().where {
-            (Matches.tenantId eq UUID.fromString(tenantId)) and (MatchEvents.syncVersion greater since)
+            (Matches.ownerL1Id eq UUID.fromString(ownerL1Id)) and (MatchEvents.syncVersion greater since)
         }.toList()
 
         val changes = rows.map { matchEventRowToJson(it) }
@@ -210,9 +199,9 @@ class SyncService {
 
     // ── Apply push operations ──
 
-    private fun applyTeamOperation(op: SyncOperationData, tenantId: String, now: OffsetDateTime) {
+    private fun applyTeamOperation(op: SyncOperationData, ownerL1Id: String, now: OffsetDateTime) {
         val id = UUID.fromString(op.id)
-        val tid = UUID.fromString(tenantId)
+        val oid = UUID.fromString(ownerL1Id)
         val data = json.parseToJsonElement(op.data).jsonObject
 
         if (op.type == "delete") {
@@ -225,15 +214,17 @@ class SyncService {
         } else {
             val existing = Teams.selectAll().where { Teams.id eq id }.firstOrNull()
             if (existing == null) {
+                // tournamentId ahora es NOT NULL; lo esperamos en el payload del cliente
+                val tourIdStr = data.strOrNull("tournamentId")
+                    ?: throw IllegalArgumentException("tournamentId requerido en sync push de teams")
                 Teams.insert {
                     it[Teams.id] = id
-                    it[Teams.tenantId] = tid
+                    it[Teams.ownerL1Id] = oid
+                    it[tournamentId] = UUID.fromString(tourIdStr)
                     it[name] = data.str("name")
                     it[shortName] = data.strOrNull("shortName")
                     it[logoUrl] = data.strOrNull("logoUrl")
                     it[colors] = data.strOrNull("colors") ?: "{}"
-                    it[delegateId] = data.strOrNull("delegateId")?.let { UUID.fromString(it) }
-                    it[isActive] = data.strOrNull("isActive")?.toBooleanStrictOrNull() ?: true
                     it[createdAt] = now
                     it[updatedAt] = now
                     it[syncVersion] = op.clientVersion + 1
@@ -254,9 +245,9 @@ class SyncService {
         }
     }
 
-    private fun applyPlayerOperation(op: SyncOperationData, tenantId: String, now: OffsetDateTime) {
+    private fun applyPlayerOperation(op: SyncOperationData, ownerL1Id: String, now: OffsetDateTime) {
         val id = UUID.fromString(op.id)
-        val tid = UUID.fromString(tenantId)
+        val oid = UUID.fromString(ownerL1Id)
         val data = json.parseToJsonElement(op.data).jsonObject
 
         if (op.type == "delete") {
@@ -270,13 +261,12 @@ class SyncService {
             if (existing == null) {
                 Players.insert {
                     it[Players.id] = id
-                    it[Players.tenantId] = tid
+                    it[Players.ownerL1Id] = oid
                     it[teamId] = UUID.fromString(data.str("teamId"))
                     it[name] = data.str("name")
                     it[jerseyNumber] = data.strOrNull("jerseyNumber")?.toIntOrNull()
                     it[position] = data.str("position")
                     it[curp] = data.strOrNull("curp")
-                    it[isActive] = true
                     it[createdAt] = now
                     it[updatedAt] = now
                     it[syncVersion] = op.clientVersion + 1
@@ -296,9 +286,9 @@ class SyncService {
         }
     }
 
-    private fun applyTournamentOperation(op: SyncOperationData, tenantId: String, now: OffsetDateTime) {
+    private fun applyTournamentOperation(op: SyncOperationData, ownerL1Id: String, now: OffsetDateTime) {
         val id = UUID.fromString(op.id)
-        val tid = UUID.fromString(tenantId)
+        val oid = UUID.fromString(ownerL1Id)
         val data = json.parseToJsonElement(op.data).jsonObject
 
         if (op.type == "delete") {
@@ -312,7 +302,7 @@ class SyncService {
             if (existing == null) {
                 Tournaments.insert {
                     it[Tournaments.id] = id
-                    it[Tournaments.tenantId] = tid
+                    it[Tournaments.ownerL1Id] = oid
                     it[name] = data.str("name")
                     it[format] = data.strOrNull("format") ?: "LEAGUE"
                     it[status] = data.strOrNull("status") ?: "DRAFT"
@@ -336,7 +326,7 @@ class SyncService {
         }
     }
 
-    private fun applyMatchOperation(op: SyncOperationData, tenantId: String, now: OffsetDateTime) {
+    private fun applyMatchOperation(op: SyncOperationData, ownerL1Id: String, now: OffsetDateTime) {
         val id = UUID.fromString(op.id)
         val data = json.parseToJsonElement(op.data).jsonObject
 
@@ -351,7 +341,7 @@ class SyncService {
             if (existing == null) {
                 Matches.insert {
                     it[Matches.id] = id
-                    it[Matches.tenantId] = UUID.fromString(tenantId)
+                    it[Matches.ownerL1Id] = UUID.fromString(ownerL1Id)
                     it[tournamentId] = UUID.fromString(data.str("tournamentId"))
                     it[homeTeamId] = UUID.fromString(data.str("homeTeamId"))
                     it[awayTeamId] = UUID.fromString(data.str("awayTeamId"))
@@ -415,13 +405,12 @@ class SyncService {
     private fun teamRowToJson(row: ResultRow): String = json.encodeToString(
         mapOf(
             "id" to row[Teams.id].toString(),
-            "tenantId" to row[Teams.tenantId].toString(),
+            "ownerL1Id" to row[Teams.ownerL1Id].toString(),
+            "tournamentId" to row[Teams.tournamentId].toString(),
             "name" to row[Teams.name],
             "shortName" to (row[Teams.shortName] ?: ""),
             "logoUrl" to (row[Teams.logoUrl] ?: ""),
             "colors" to row[Teams.colors],
-            "delegateId" to (row[Teams.delegateId]?.toString() ?: ""),
-            "isActive" to row[Teams.isActive].toString(),
             "syncVersion" to row[Teams.syncVersion].toString(),
             "isDeleted" to row[Teams.isDeleted].toString()
         )
@@ -430,12 +419,11 @@ class SyncService {
     private fun playerRowToJson(row: ResultRow): String = json.encodeToString(
         mapOf(
             "id" to row[Players.id].toString(),
-            "tenantId" to row[Players.tenantId].toString(),
+            "ownerL1Id" to row[Players.ownerL1Id].toString(),
             "teamId" to row[Players.teamId].toString(),
             "name" to row[Players.name],
             "jerseyNumber" to (row[Players.jerseyNumber]?.toString() ?: ""),
             "position" to row[Players.position],
-            "isActive" to row[Players.isActive].toString(),
             "syncVersion" to row[Players.syncVersion].toString(),
             "isDeleted" to row[Players.isDeleted].toString()
         )
@@ -444,7 +432,7 @@ class SyncService {
     private fun tournamentRowToJson(row: ResultRow): String = json.encodeToString(
         mapOf(
             "id" to row[Tournaments.id].toString(),
-            "tenantId" to row[Tournaments.tenantId].toString(),
+            "ownerL1Id" to row[Tournaments.ownerL1Id].toString(),
             "name" to row[Tournaments.name],
             "format" to row[Tournaments.format],
             "status" to row[Tournaments.status],
@@ -456,7 +444,7 @@ class SyncService {
     private fun matchRowToJson(row: ResultRow): String = json.encodeToString(
         mapOf(
             "id" to row[Matches.id].toString(),
-            "tenantId" to row[Matches.tenantId].toString(),
+            "ownerL1Id" to row[Matches.ownerL1Id].toString(),
             "tournamentId" to row[Matches.tournamentId].toString(),
             "homeTeamId" to row[Matches.homeTeamId].toString(),
             "awayTeamId" to row[Matches.awayTeamId].toString(),

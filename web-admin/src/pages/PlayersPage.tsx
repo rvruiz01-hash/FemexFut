@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { playersApi, teamsApi } from '../services/api'
+import { playersApi, teamsApi, tournamentsApi } from '../services/api'
 import { Plus, Users, Pencil, Trash2 } from 'lucide-react'
+import { useAuthStore } from '../store/authStore'
 
 interface Player {
   id: string
@@ -10,10 +11,15 @@ interface Player {
   jerseyNumber: number | null
   position: string
   curp: string | null
-  isActive: boolean
 }
 
 interface Team {
+  id: string
+  name: string
+  tournamentId: string
+}
+
+interface Tournament {
   id: string
   name: string
 }
@@ -25,11 +31,22 @@ const positions = ['GK', 'DEF', 'MID', 'FWD']
 
 export default function PlayersPage() {
   const queryClient = useQueryClient()
+  const userRole = useAuthStore((s) => s.user?.role)
+  // Admin (L1/L2/SUPER) y DT pueden gestionar jugadores. ARBITRO/VISOR sólo lectura.
+  // El backend ya filtra: el DT sólo ve los players de SUS equipos, y el require
+  // es por team — si intenta editar uno ajeno responde 403.
+  const canMutate = userRole === 'ADMIN_L1' || userRole === 'ADMIN_L2' || userRole === 'SUPER_ADMIN' || userRole === 'DT'
   const [showForm, setShowForm] = useState(false)
   const [editPlayer, setEditPlayer] = useState<Player | null>(null)
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+  // Filtros cascada: torneo → equipo. '' = "todos".
+  const [filterTournamentId, setFilterTournamentId] = useState<string>('')
+  const [filterTeamId, setFilterTeamId] = useState<string>('')
 
   const [newName, setNewName] = useState('')
+  // Selección en dos pasos: primero el torneo, después el equipo de ese torneo.
+  // Esto evita ambigüedad cuando un equipo se replicó en varios torneos.
+  const [newTournamentId, setNewTournamentId] = useState('')
   const [newTeamId, setNewTeamId] = useState('')
   const [newPosition, setNewPosition] = useState('MID')
   const [newJersey, setNewJersey] = useState('')
@@ -45,13 +62,25 @@ export default function PlayersPage() {
     queryFn: () => teamsApi.getAll(),
   })
 
+  const { data: tournamentsData } = useQuery({
+    queryKey: ['tournaments'],
+    queryFn: () => tournamentsApi.getAll(),
+  })
+
+  // Helper: invalidar TODAS las vistas que dependen de la lista de jugadores
+  // (lista global + detalle de cada equipo).
+  const invalidatePlayerCaches = () => {
+    queryClient.invalidateQueries({ queryKey: ['players'] })
+    queryClient.invalidateQueries({ queryKey: ['teamPlayers'] })
+  }
+
   const createMutation = useMutation({
     mutationFn: (d: { teamId: string; name: string; jerseyNumber?: number; position: string; curp?: string }) =>
       playersApi.create(d),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['players'] })
+      invalidatePlayerCaches()
       setShowForm(false)
-      setNewName(''); setNewTeamId(''); setNewPosition('MID'); setNewJersey(''); setNewCurp('')
+      setNewName(''); setNewTournamentId(''); setNewTeamId(''); setNewPosition('MID'); setNewJersey(''); setNewCurp('')
     },
   })
 
@@ -59,7 +88,7 @@ export default function PlayersPage() {
     mutationFn: ({ id, d }: { id: string; d: { teamId: string; name: string; jerseyNumber?: number; position: string; curp?: string } }) =>
       playersApi.update(id, d),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['players'] })
+      invalidatePlayerCaches()
       setEditPlayer(null)
     },
   })
@@ -67,27 +96,84 @@ export default function PlayersPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => playersApi.delete(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['players'] })
+      invalidatePlayerCaches()
       setDeleteConfirmId(null)
     },
   })
 
-  const players: Player[] = data?.data?.data ?? []
+  const allPlayers: Player[] = data?.data?.data ?? []
   const teams: Team[] = teamsData?.data?.data ?? []
-  const teamName = (teamId: string) => teams.find(t => t.id === teamId)?.name ?? teamId.substring(0, 8)
+  const tournaments: Tournament[] = tournamentsData?.data?.data ?? []
+  // Equipos disponibles en el filtro: si hay torneo seleccionado, solo los de
+  // ese torneo; si no, todos.
+  const teamsForFilter = filterTournamentId
+    ? teams.filter(t => t.tournamentId === filterTournamentId)
+    : teams
+  // Filtrado client-side de la lista de jugadores.
+  const players: Player[] = allPlayers.filter(p => {
+    if (filterTeamId) return p.teamId === filterTeamId
+    if (filterTournamentId) {
+      const team = teams.find(t => t.id === p.teamId)
+      return team?.tournamentId === filterTournamentId
+    }
+    return true
+  })
+  const tournamentNameById = Object.fromEntries(tournaments.map(t => [t.id, t.name]))
+  const teamById = Object.fromEntries(teams.map(t => [t.id, t]))
+
+  // Equipos disponibles en el form, filtrados por torneo seleccionado.
+  const teamsForSelectedTournament = newTournamentId
+    ? teams.filter(t => t.tournamentId === newTournamentId)
+    : []
+
+  // Para una row del listado: nombre del equipo + nombre del torneo.
+  const teamLabel = (teamId: string) => {
+    const t = teamById[teamId]
+    if (!t) return teamId.substring(0, 8)
+    const tour = tournamentNameById[t.tournamentId]
+    return tour ? `${t.name}` : t.name
+  }
+  const tournamentLabelForTeam = (teamId: string) => {
+    const t = teamById[teamId]
+    return t ? (tournamentNameById[t.tournamentId] ?? '—') : '—'
+  }
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold text-gray-900">Jugadores</h1>
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg transition-colors"
-        >
-          <Plus size={20} />
-          Nuevo Jugador
-        </button>
+        {canMutate && (
+          <button
+            onClick={() => setShowForm(!showForm)}
+            className="flex items-center gap-2 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg transition-colors"
+          >
+            <Plus size={20} />
+            Nuevo Jugador
+          </button>
+        )}
       </div>
+
+      {tournaments.length > 0 && (
+        <div className="flex flex-wrap gap-3 mb-4">
+          <select
+            value={filterTournamentId}
+            onChange={(e) => { setFilterTournamentId(e.target.value); setFilterTeamId('') }}
+            className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none bg-white text-sm"
+          >
+            <option value="">Todos los torneos</option>
+            {tournaments.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <select
+            value={filterTeamId}
+            onChange={(e) => setFilterTeamId(e.target.value)}
+            disabled={teamsForFilter.length === 0}
+            className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none bg-white text-sm disabled:bg-gray-100"
+          >
+            <option value="">Todos los equipos</option>
+            {teamsForFilter.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+      )}
 
       {showForm && (
         <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
@@ -104,17 +190,33 @@ export default function PlayersPage() {
             className="grid grid-cols-2 gap-4"
           >
             <div className="col-span-2 md:col-span-1">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Torneo / Liga <span className="text-red-500">*</span>
+              </label>
+              <select value={newTournamentId}
+                onChange={e => { setNewTournamentId(e.target.value); setNewTeamId('') }}
+                required
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none bg-white">
+                <option value="">Seleccioná torneo</option>
+                {tournaments.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </div>
+            <div className="col-span-2 md:col-span-1">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Equipo <span className="text-red-500">*</span>
+              </label>
+              <select value={newTeamId} onChange={e => setNewTeamId(e.target.value)} required
+                disabled={!newTournamentId}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none bg-white disabled:bg-gray-100">
+                <option value="">{newTournamentId ? 'Seleccioná equipo' : 'Elegí torneo primero'}</option>
+                {teamsForSelectedTournament.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </div>
+            <div className="col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">Nombre completo</label>
               <input type="text" value={newName} onChange={e => setNewName(e.target.value)} required
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Equipo</label>
-              <select value={newTeamId} onChange={e => setNewTeamId(e.target.value)} required
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none">
-                <option value="">Seleccioná equipo</option>
-                {teams.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+                disabled={!newTeamId}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none disabled:bg-gray-100 disabled:cursor-not-allowed" />
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Posición</label>
@@ -158,8 +260,8 @@ export default function PlayersPage() {
                 <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">#</th>
                 <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Nombre</th>
                 <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Equipo</th>
+                <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Torneo</th>
                 <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Posición</th>
-                <th className="text-left px-6 py-3 text-xs font-medium text-gray-500 uppercase">Estado</th>
                 <th className="px-6 py-3"></th>
               </tr>
             </thead>
@@ -168,24 +270,22 @@ export default function PlayersPage() {
                 <tr key={player.id} className="hover:bg-gray-50">
                   <td className="px-6 py-4 text-sm font-medium text-gray-900">{player.jerseyNumber ?? '-'}</td>
                   <td className="px-6 py-4 text-sm text-gray-900">{player.name}</td>
-                  <td className="px-6 py-4 text-sm text-gray-500">{teamName(player.teamId)}</td>
+                  <td className="px-6 py-4 text-sm text-gray-700">{teamLabel(player.teamId)}</td>
+                  <td className="px-6 py-4 text-sm text-primary-700">{tournamentLabelForTeam(player.teamId)}</td>
                   <td className="px-6 py-4 text-sm text-gray-600">{positionLabel[player.position] ?? player.position}</td>
                   <td className="px-6 py-4">
-                    <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${player.isActive ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
-                      {player.isActive ? 'Activo' : 'Inactivo'}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex gap-2 justify-end">
-                      <button onClick={() => setEditPlayer(player)}
-                        className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors">
-                        <Pencil size={15} />
-                      </button>
-                      <button onClick={() => setDeleteConfirmId(player.id)}
-                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
+                    {canMutate && (
+                      <div className="flex gap-2 justify-end">
+                        <button onClick={() => setEditPlayer(player)}
+                          className="p-1.5 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors">
+                          <Pencil size={15} />
+                        </button>
+                        <button onClick={() => setDeleteConfirmId(player.id)}
+                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}

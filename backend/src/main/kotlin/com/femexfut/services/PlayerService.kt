@@ -10,9 +10,9 @@ import java.util.UUID
 
 class PlayerService {
 
-    fun getPlayers(tenantId: UUID, teamId: UUID? = null): List<PlayerResponse> = transaction {
+    fun getPlayers(ownerL1Id: UUID, teamId: UUID? = null): List<PlayerResponse> = transaction {
         val query = Players.selectAll().where {
-            (Players.tenantId eq tenantId) and (Players.isDeleted eq false)
+            (Players.ownerL1Id eq ownerL1Id) and (Players.isDeleted eq false)
         }
         if (teamId != null) {
             query.andWhere { Players.teamId eq teamId }
@@ -20,22 +20,22 @@ class PlayerService {
         query.orderBy(Players.name).map { it.toPlayerResponse() }
     }
 
-    fun getPlayerById(id: UUID, tenantId: UUID): PlayerResponse = transaction {
+    fun getPlayerById(id: UUID, ownerL1Id: UUID): PlayerResponse = transaction {
         Players.selectAll()
-            .where { (Players.id eq id) and (Players.tenantId eq tenantId) and (Players.isDeleted eq false) }
+            .where { (Players.id eq id) and (Players.ownerL1Id eq ownerL1Id) and (Players.isDeleted eq false) }
             .firstOrNull()?.toPlayerResponse()
             ?: throw NotFoundException("Jugador no encontrado")
     }
 
-    fun getPlayerCount(tenantId: UUID): Long = transaction {
+    fun getPlayerCount(ownerL1Id: UUID): Long = transaction {
         Players.selectAll()
-            .where { (Players.tenantId eq tenantId) and (Players.isDeleted eq false) }
+            .where { (Players.ownerL1Id eq ownerL1Id) and (Players.isDeleted eq false) }
             .count()
     }
 
-    fun getModifiedSince(tenantId: UUID, version: Long): List<PlayerResponse> = transaction {
+    fun getModifiedSince(ownerL1Id: UUID, version: Long): List<PlayerResponse> = transaction {
         Players.selectAll()
-            .where { (Players.tenantId eq tenantId) and (Players.syncVersion greater version) }
+            .where { (Players.ownerL1Id eq ownerL1Id) and (Players.syncVersion greater version) }
             .map { it.toPlayerResponse() }
     }
 }
@@ -43,7 +43,7 @@ class PlayerService {
 private fun ResultRow.toPlayerResponse(): PlayerResponse {
     return PlayerResponse(
         id = this[Players.id].toString(),
-        tenantId = this[Players.tenantId].toString(),
+        ownerL1Id = this[Players.ownerL1Id].toString(),
         teamId = this[Players.teamId].toString(),
         name = this[Players.name],
         jerseyNumber = this[Players.jerseyNumber],
@@ -51,7 +51,6 @@ private fun ResultRow.toPlayerResponse(): PlayerResponse {
         birthDate = this[Players.birthDate]?.toString(),
         photoUrl = this[Players.photoUrl],
         curp = this[Players.curp],
-        isActive = this[Players.isActive],
         syncVersion = this[Players.syncVersion]
     )
 }

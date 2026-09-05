@@ -7,49 +7,47 @@ import io.ktor.client.request.*
 import kotlinx.serialization.Serializable
 
 /**
- * Wire DTOs for the /teams endpoints. Kept separate from the domain Team
- * so the wire format can evolve without touching domain logic.
+ * Wire DTOs para /teams. tournamentId es OBLIGATORIO en el modelo nuevo
+ * (un equipo pertenece a un único torneo). dtUserId opcional asigna un DT
+ * y dtName viene del JOIN del backend (sólo lectura).
  */
 @Serializable
 data class TeamRemoteDto(
     val id: String,
-    val tenantId: String,
+    val ownerL1Id: String,
+    val tournamentId: String,
     val name: String,
     val shortName: String? = null,
     val logoUrl: String? = null,
     val colors: String = "{}",
-    val delegateId: String? = null,
-    val isActive: Boolean = true,
+    val dtUserId: String? = null,
+    val dtName: String? = null,
     val syncVersion: Long = 1
 )
 
 @Serializable
 data class CreateTeamRequest(
     val name: String,
+    val tournamentId: String,
     val shortName: String? = null,
     val logoUrl: String? = null,
     val colors: String = "{}",
-    val delegateId: String? = null
+    val dtUserId: String? = null
 )
 
 @Serializable
 data class UpdateTeamRequest(
     val name: String,
+    val tournamentId: String,
     val shortName: String? = null,
     val logoUrl: String? = null,
     val colors: String = "{}",
-    val delegateId: String? = null
+    val dtUserId: String? = null
 )
 
-/**
- * Remote data source for Team. Talks to the Ktor backend over HTTP.
- *
- * Notes:
- *  - Tenant scoping is done by the backend reading the JWT, so we do not pass
- *    tenantId on the URL — but we still accept it as a parameter for symmetry
- *    and so the local data source (Phase 2) can use it for cache filtering.
- *  - Backend generates the UUID on POST and returns the full record.
- */
+@Serializable
+data class ReplicateTeamRequest(val targetTournamentId: String)
+
 class TeamApi(private val client: ApiClient) {
 
     suspend fun getTeams(): NetworkResult<List<Team>> = safeCall {
@@ -79,6 +77,18 @@ class TeamApi(private val client: ApiClient) {
         NetworkResult.Success(Unit)
     }
 
+    /**
+     * Replica el equipo (con DT y players) en otro torneo del mismo tenant.
+     * El backend hace deep-copy: crea nuevas filas en `teams`, `dt_teams` y `players`.
+     */
+    suspend fun replicateTeam(id: String, targetTournamentId: String): NetworkResult<Team> = safeCall {
+        val response = client.httpClient.post("${client.getBaseUrl()}/teams/$id/replicate") {
+            setBody(ReplicateTeamRequest(targetTournamentId))
+        }
+        response.body<ApiResponse<TeamRemoteDto>>()
+            .toNetworkResult { it.toDomain() }
+    }
+
     private inline fun <T> safeCall(block: () -> NetworkResult<T>): NetworkResult<T> = try {
         block()
     } catch (e: Exception) {
@@ -88,13 +98,14 @@ class TeamApi(private val client: ApiClient) {
 
 private fun TeamRemoteDto.toDomain(): Team = Team(
     id = id,
-    tenantId = tenantId,
+    ownerL1Id = ownerL1Id,
+    tournamentId = tournamentId,
     name = name,
     shortName = shortName,
     logoUrl = logoUrl,
     colors = colors,
-    delegateId = delegateId,
-    isActive = isActive,
+    dtUserId = dtUserId,
+    dtName = dtName,
     syncVersion = syncVersion,
     syncStatus = SyncStatus.SYNCED,
     isDeleted = false

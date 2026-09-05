@@ -1,5 +1,6 @@
 package com.femexfut.data.repository.impl
 
+import com.femexfut.data.repository.MatchRepository
 import com.femexfut.data.repository.TournamentRepository
 import com.femexfut.domain.entities.Tournament
 import com.femexfut.domain.entities.TournamentFormat
@@ -25,12 +26,16 @@ import kotlinx.coroutines.flow.onStart
  * [TournamentApi] plus a SyncManager queue.
  */
 class TournamentRepositoryImpl(
-    private val tournamentApi: TournamentApi
+    private val tournamentApi: TournamentApi,
+    // Inyectado para que generateFixtures pueda notificarle de los matches
+    // recién creados → el flow de getMatches re-emite y la pantalla de
+    // Partidos se actualiza sin que el user tenga que hacer pull-to-refresh.
+    private val matchRepository: MatchRepository
 ) : TournamentRepository {
 
     private val refreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    override fun getTournaments(tenantId: String): Flow<List<Tournament>> {
+    override fun getTournaments(ownerL1Id: String): Flow<List<Tournament>> {
         return refreshTrigger
             .onStart { emit(Unit) }
             .map {
@@ -51,13 +56,25 @@ class TournamentRepositoryImpl(
         name: String,
         format: TournamentFormat,
         startDate: String?,
-        endDate: String?
+        endDate: String?,
+        startersPerTeam: Int?,
+        substitutions: String,
+        periodMinutes: Int,
+        substitutesCount: Int?,
+        requiresBackupGoalkeeper: Boolean,
+        minStaffCount: Int
     ): Tournament {
         val request = CreateTournamentRequest(
             name = name,
             format = format.name,
             startDate = startDate,
-            endDate = endDate
+            endDate = endDate,
+            startersPerTeam = startersPerTeam,
+            substitutions = substitutions,
+            periodMinutes = periodMinutes,
+            substitutesCount = substitutesCount,
+            requiresBackupGoalkeeper = requiresBackupGoalkeeper,
+            minStaffCount = minStaffCount
         )
         return when (val result = tournamentApi.createTournament(request)) {
             is NetworkResult.Success -> {
@@ -79,7 +96,13 @@ class TournamentRepositoryImpl(
             name = tournament.name,
             format = tournament.format,
             startDate = tournament.startDate,
-            endDate = tournament.endDate
+            endDate = tournament.endDate,
+            startersPerTeam = tournament.startersPerTeam,
+            substitutions = tournament.substitutions,
+            periodMinutes = tournament.periodMinutes,
+            substitutesCount = tournament.substitutesCount,
+            requiresBackupGoalkeeper = tournament.requiresBackupGoalkeeper,
+            minStaffCount = tournament.minStaffCount
         )
     }
 
@@ -87,11 +110,15 @@ class TournamentRepositoryImpl(
         val request = UpdateTournamentRequest(
             name = tournament.name,
             format = tournament.format.name,
-            status = tournament.status.name,
-            seasonId = tournament.seasonId,
             startDate = tournament.startDate,
             endDate = tournament.endDate,
-            rules = tournament.rules
+            rules = tournament.rules,
+            startersPerTeam = tournament.startersPerTeam,
+            substitutions = tournament.substitutions,
+            periodMinutes = tournament.periodMinutes,
+            substitutesCount = tournament.substitutesCount,
+            requiresBackupGoalkeeper = tournament.requiresBackupGoalkeeper,
+            minStaffCount = tournament.minStaffCount
         )
         when (val result = tournamentApi.updateTournament(tournament.id, request)) {
             is NetworkResult.Success -> refreshTrigger.tryEmit(Unit)
@@ -105,6 +132,42 @@ class TournamentRepositoryImpl(
             is NetworkResult.Success -> refreshTrigger.tryEmit(Unit)
             is NetworkResult.Error -> throw RuntimeException(result.message)
             is NetworkResult.Loading -> { /* no-op */ }
+        }
+    }
+
+    override suspend fun generateFixtures(
+        tournamentId: String,
+        doubleRound: Boolean,
+        startersPerTeam: Int?,
+        substitutions: String?,
+        periodMinutes: Int?,
+        substitutesCount: Int?,
+        requiresBackupGoalkeeper: Boolean?,
+        minStaffCount: Int?
+    ): Int {
+        val result = tournamentApi.generateFixtures(
+            tournamentId = tournamentId,
+            doubleRound = doubleRound,
+            startersPerTeam = startersPerTeam,
+            substitutions = substitutions,
+            periodMinutes = periodMinutes,
+            substitutesCount = substitutesCount,
+            requiresBackupGoalkeeper = requiresBackupGoalkeeper,
+            minStaffCount = minStaffCount
+        )
+        // Notificar al MatchRepository fuera del when para no anidar lógica.
+        if (result is NetworkResult.Success) {
+            // Refresca lista de partidos en cualquier pantalla activa que la
+            // esté observando (Matches, Standings, Dashboard).
+            matchRepository.refresh()
+        }
+        return when (result) {
+            is NetworkResult.Success -> {
+                refreshTrigger.tryEmit(Unit)  // el torneo cambia a ACTIVE
+                result.data
+            }
+            is NetworkResult.Error -> throw RuntimeException(result.message)
+            is NetworkResult.Loading -> throw IllegalStateException("Unexpected Loading from generateFixtures")
         }
     }
 

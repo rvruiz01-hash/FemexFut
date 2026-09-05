@@ -26,12 +26,17 @@ interface Tournament {
 export default function StandingsPage() {
   const [selectedTournament, setSelectedTournament] = useState<string | null>(null)
 
-  const { data: tournaments } = useQuery({
+  // IMPORTANTE: el queryFn debe devolver el axios response completo (no
+  // `res.data.data`) para que coincida con las otras páginas que comparten
+  // queryKey ['tournaments']. Si una página guarda Tournament[] y otra
+  // guarda axios response, al cambiar de página la otra rompe porque lee
+  // el cache con el shape equivocado.
+  const { data: tournamentsResponse, isError: tournamentsError, refetch: refetchTournaments } = useQuery({
     queryKey: ['tournaments'],
-    queryFn: async () => {
-      const res = await tournamentsApi.getAll()
-      return res.data.data as Tournament[]
-    },
+    queryFn: () => tournamentsApi.getAll(),
+    placeholderData: (prev) => prev,
+    staleTime: 30_000,
+    retry: 1,
   })
 
   const { data: standings, isLoading } = useQuery({
@@ -44,9 +49,14 @@ export default function StandingsPage() {
     enabled: !!selectedTournament,
   })
 
-  // Handle case when tournaments is not an array
-  const tournamentList = Array.isArray(tournaments) ? tournaments : []
-  const activeTournaments = tournamentList.filter(t => t.status === 'ACTIVE' || t.status === 'FINISHED')
+  // Extraer del axios response wrapper. Defensivo: si por algún motivo
+  // viene undefined, usamos array vacío.
+  const tournamentList: Tournament[] = tournamentsResponse?.data?.data ?? []
+  // Mostramos TODOS los torneos no cancelados. Antes filtrábamos por
+  // status ACTIVE/FINISHED, pero un torneo en DRAFT puede tener partidos
+  // FINISHED cargados manualmente — el empty-state de abajo ya cubre el caso
+  // sin resultados. Mejor dejar que el usuario elija libremente.
+  const activeTournaments = tournamentList.filter(t => t.status !== 'CANCELLED')
 
   return (
     <div>
@@ -56,7 +66,7 @@ export default function StandingsPage() {
           <h1 className="text-2xl font-bold text-gray-800">Tabla de Posiciones</h1>
         </div>
 
-        {activeTournaments.length > 0 && (
+        {activeTournaments.length > 0 ? (
           <select
             className="border border-gray-300 rounded-lg px-4 py-2 text-sm focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
             value={selectedTournament || ''}
@@ -67,7 +77,14 @@ export default function StandingsPage() {
               <option key={t.id} value={t.id}>{t.name}</option>
             ))}
           </select>
-        )}
+        ) : tournamentsError ? (
+          <button
+            onClick={() => refetchTournaments()}
+            className="text-sm text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg hover:bg-amber-100"
+          >
+            ⚠ Error al cargar torneos — reintentar
+          </button>
+        ) : null}
       </div>
 
       {!selectedTournament ? (

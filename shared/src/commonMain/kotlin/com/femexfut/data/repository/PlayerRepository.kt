@@ -6,13 +6,9 @@ import kotlinx.coroutines.flow.Flow
 
 interface PlayerRepository {
     fun getPlayersByTeam(teamId: String): Flow<List<Player>>
-    fun getPlayersByTenant(tenantId: String): Flow<List<Player>>
+    fun getPlayersByOwnerL1(ownerL1Id: String): Flow<List<Player>>
     fun getPlayerById(id: String): Flow<Player?>
 
-    /**
-     * Creates a Player on the backend. The backend assigns the UUID and
-     * returns the persisted record.
-     */
     suspend fun createPlayer(
         teamId: String,
         name: String,
@@ -23,10 +19,6 @@ interface PlayerRepository {
         curp: String? = null
     ): Player
 
-    /**
-     * Persist an entire Player (used by SyncManager to apply server-pulled
-     * changes). For UI-driven creation use [createPlayer].
-     */
     suspend fun insertPlayer(player: Player)
     suspend fun updatePlayer(player: Player)
     suspend fun deletePlayer(id: String)

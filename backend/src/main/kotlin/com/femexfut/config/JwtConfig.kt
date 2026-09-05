@@ -13,7 +13,7 @@ class JwtConfig(config: ApplicationConfig) {
     private val accessTokenExpiry: Long = config.property("jwt.accessTokenExpiry").getString().toLong()
     private val refreshTokenExpiry: Long = config.property("jwt.refreshTokenExpiry").getString().toLong()
 
-    fun generateAccessToken(userId: String, tenantId: String?, role: String): String {
+    fun generateAccessToken(userId: String, ownerL1Id: String?, role: String): String {
         val builder = JWT.create()
             .withAudience(audience)
             .withIssuer(issuer)
@@ -21,10 +21,10 @@ class JwtConfig(config: ApplicationConfig) {
             .withClaim("role", role)
             .withClaim("type", "access")
             .withExpiresAt(Date(System.currentTimeMillis() + accessTokenExpiry))
-        // Omit tenantId claim entirely when absent — never write "" as a sentinel,
-        // because an empty claim is indistinguishable from a missing one to callers.
-        if (!tenantId.isNullOrBlank()) {
-            builder.withClaim("tenantId", tenantId)
+        // Omit ownerL1Id claim entirely when absent (SUPER_ADMIN case) —
+        // never write "" as a sentinel.
+        if (!ownerL1Id.isNullOrBlank()) {
+            builder.withClaim("ownerL1Id", ownerL1Id)
         }
         return builder.sign(Algorithm.HMAC256(secret))
     }

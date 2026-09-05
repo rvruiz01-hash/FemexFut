@@ -30,7 +30,7 @@ class MatchRepositoryImpl(
 
     private val refreshTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    override fun getMatches(tenantId: String, tournamentId: String?): Flow<List<Match>> {
+    override fun getMatches(ownerL1Id: String, tournamentId: String?): Flow<List<Match>> {
         return refreshTrigger
             .onStart { emit(Unit) }
             .map {
@@ -43,8 +43,18 @@ class MatchRepositoryImpl(
     }
 
     override fun getMatchById(id: String): Flow<Match?> {
-        // Not used by current UI; will be wired when a detail screen lands.
-        return flowOf(null)
+        // Usado por la pantalla de carga de alineación. Re-emite cada vez que
+        // hay un refresh trigger (algún match cambió) para que la pantalla se
+        // actualice si el árbitro o el admin modifica el match en paralelo.
+        return refreshTrigger
+            .onStart { emit(Unit) }
+            .map {
+                when (val result = matchApi.getMatchById(id)) {
+                    is NetworkResult.Success -> result.data
+                    is NetworkResult.Error -> null  // no rompe la pantalla; muestra "no encontrado"
+                    is NetworkResult.Loading -> null
+                }
+            }
     }
 
     override fun getMatchEvents(matchId: String): Flow<List<MatchEvent>> {
@@ -57,14 +67,26 @@ class MatchRepositoryImpl(
         homeTeamId: String,
         awayTeamId: String,
         matchDate: String,
-        matchday: Int?
+        matchday: Int,
+        startersPerTeam: Int?,
+        substitutions: String?,
+        periodMinutes: Int?,
+        substitutesCount: Int?,
+        requiresBackupGoalkeeper: Boolean?,
+        minStaffCount: Int?
     ): Match {
         val request = CreateMatchRequest(
             tournamentId = tournamentId,
             homeTeamId = homeTeamId,
             awayTeamId = awayTeamId,
             matchDate = matchDate,
-            matchday = matchday
+            matchday = matchday,
+            startersPerTeam = startersPerTeam,
+            substitutions = substitutions,
+            periodMinutes = periodMinutes,
+            substitutesCount = substitutesCount,
+            requiresBackupGoalkeeper = requiresBackupGoalkeeper,
+            minStaffCount = minStaffCount
         )
         return when (val result = matchApi.createMatch(request)) {
             is NetworkResult.Success -> {
@@ -84,7 +106,13 @@ class MatchRepositoryImpl(
             homeTeamId = match.homeTeamId,
             awayTeamId = match.awayTeamId,
             matchDate = match.matchDate,
-            matchday = match.matchday
+            matchday = match.matchday ?: 1,
+            startersPerTeam = match.startersPerTeam,
+            substitutions = match.substitutions,
+            periodMinutes = match.periodMinutes,
+            substitutesCount = match.substitutesCount,
+            requiresBackupGoalkeeper = match.requiresBackupGoalkeeper,
+            minStaffCount = match.minStaffCount
         )
     }
 
@@ -94,7 +122,13 @@ class MatchRepositoryImpl(
             matchday = match.matchday,
             status = match.status.name,
             homeScore = match.homeScore,
-            awayScore = match.awayScore
+            awayScore = match.awayScore,
+            startersPerTeam = match.startersPerTeam,
+            substitutions = match.substitutions,
+            periodMinutes = match.periodMinutes,
+            substitutesCount = match.substitutesCount,
+            requiresBackupGoalkeeper = match.requiresBackupGoalkeeper,
+            minStaffCount = match.minStaffCount
         )
         when (val result = matchApi.updateMatch(match.id, request)) {
             is NetworkResult.Success -> refreshTrigger.tryEmit(Unit)

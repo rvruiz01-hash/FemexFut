@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS PlayerEntity (
     id TEXT NOT NULL PRIMARY KEY,
-    tenant_id TEXT NOT NULL,
+    owner_l1_id TEXT NOT NULL,
     team_id TEXT NOT NULL,
     name TEXT NOT NULL,
     jersey_number INTEGER,
@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS PlayerEntity (
     birth_date TEXT,
     photo_url TEXT,
     curp TEXT,
-    is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     sync_version INTEGER NOT NULL DEFAULT 1,
@@ -23,9 +22,9 @@ SELECT * FROM PlayerEntity
 WHERE team_id = ? AND is_deleted = 0
 ORDER BY jersey_number ASC;
 
-getPlayersByTenant:
+getPlayersByOwnerL1:
 SELECT * FROM PlayerEntity
-WHERE tenant_id = ? AND is_deleted = 0
+WHERE owner_l1_id = ? AND is_deleted = 0
 ORDER BY name ASC;
 
 getPlayerById:
@@ -34,15 +33,15 @@ WHERE id = ? AND is_deleted = 0;
 
 insertPlayer:
 INSERT OR REPLACE INTO PlayerEntity(
-    id, tenant_id, team_id, name, jersey_number, position, birth_date,
-    photo_url, curp, is_active, created_at, updated_at, sync_version,
+    id, owner_l1_id, team_id, name, jersey_number, position, birth_date,
+    photo_url, curp, created_at, updated_at, sync_version,
     sync_status, last_modified_at, last_modified_by, is_deleted
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updatePlayer:
 UPDATE PlayerEntity SET
     team_id = ?, name = ?, jersey_number = ?, position = ?, birth_date = ?,
-    photo_url = ?, curp = ?, is_active = ?, updated_at = ?, sync_version = ?,
+    photo_url = ?, curp = ?, updated_at = ?, sync_version = ?,
     sync_status = 'PENDING', last_modified_at = ?, last_modified_by = ?
 WHERE id = ?;
 

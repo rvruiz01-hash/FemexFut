@@ -14,23 +14,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 
 /**
- * Local cache for Team backed by SQLDelight.
- *
- * Phase 1 (current): NOT wired into the active TeamRepository. Kept for reference
- * and to preserve the offline-first infrastructure (sync columns, queries) that
- * Phase 2 will activate.
- *
- * Phase 2 (planned): TeamRepositoryImpl will combine this with TeamApi to provide
- * offline-first reads (observe local), queued writes (insert local PENDING +
- * enqueue), and reactive UI updates when the SyncManager pulls server changes.
+ * Cache local de Team (SQLDelight). Adaptado al schema nuevo:
+ * owner_l1_id (renombrado de tenant_id), tournament_id NOT NULL, dt_user_id/dt_name.
  */
 class TeamLocalDataSource(
     private val database: FemexFutDatabase
 ) {
     private val queries get() = database.teamQueries
 
-    fun observeTeams(tenantId: String): Flow<List<Team>> {
-        return queries.getTeamsByTenant(tenantId)
+    fun observeTeams(ownerL1Id: String): Flow<List<Team>> {
+        return queries.getTeamsByOwnerL1(ownerL1Id)
             .asFlow()
             .mapToList(Dispatchers.IO)
             .map { list -> list.map { it.toDomain() } }
@@ -47,19 +40,20 @@ class TeamLocalDataSource(
         val now = Clock.System.now().toString()
         queries.insertTeam(
             id = team.id,
-            tenant_id = team.tenantId,
+            owner_l1_id = team.ownerL1Id,
+            tournament_id = team.tournamentId,
             name = team.name,
             short_name = team.shortName,
             logo_url = team.logoUrl,
             colors = team.colors,
-            delegate_id = team.delegateId,
-            is_active = if (team.isActive) 1L else 0L,
+            dt_user_id = team.dtUserId,
+            dt_name = team.dtName,
             created_at = now,
             updated_at = now,
             sync_version = team.syncVersion,
             sync_status = team.syncStatus.name,
             last_modified_at = now,
-            last_modified_by = team.delegateId,
+            last_modified_by = team.dtUserId,
             is_deleted = if (team.isDeleted) 1L else 0L
         )
     }
@@ -67,16 +61,17 @@ class TeamLocalDataSource(
     suspend fun update(team: Team) = withContext(Dispatchers.IO) {
         val now = Clock.System.now().toString()
         queries.updateTeam(
+            tournament_id = team.tournamentId,
             name = team.name,
             short_name = team.shortName,
             logo_url = team.logoUrl,
             colors = team.colors,
-            delegate_id = team.delegateId,
-            is_active = if (team.isActive) 1L else 0L,
+            dt_user_id = team.dtUserId,
+            dt_name = team.dtName,
             updated_at = now,
             sync_version = team.syncVersion + 1,
             last_modified_at = now,
-            last_modified_by = team.delegateId,
+            last_modified_by = team.dtUserId,
             id = team.id
         )
     }
@@ -98,13 +93,14 @@ class TeamLocalDataSource(
 private fun com.femexfut.db.TeamEntity.toDomain(): Team {
     return Team(
         id = id,
-        tenantId = tenant_id,
+        ownerL1Id = owner_l1_id,
+        tournamentId = tournament_id,
         name = name,
         shortName = short_name,
         logoUrl = logo_url,
         colors = colors,
-        delegateId = delegate_id,
-        isActive = is_active == 1L,
+        dtUserId = dt_user_id,
+        dtName = dt_name,
         syncVersion = sync_version,
         syncStatus = try { SyncStatus.valueOf(sync_status) } catch (_: Exception) { SyncStatus.SYNCED },
         isDeleted = is_deleted == 1L

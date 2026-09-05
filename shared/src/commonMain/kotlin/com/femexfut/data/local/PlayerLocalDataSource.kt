@@ -15,13 +15,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 
 /**
- * Local cache for Player backed by SQLDelight.
- *
- * Phase 1 (current): NOT wired into the active PlayerRepository. Kept for
- * reference and to preserve the offline-first infrastructure for Phase 2.
- *
- * Phase 2 (planned): PlayerRepositoryImpl will combine this with PlayerApi
- * for offline-first reads / queued writes / SyncManager-driven updates.
+ * Cache local de Player. Adaptado al schema nuevo: owner_l1_id (renombrado),
+ * sin is_active (eliminado).
  */
 class PlayerLocalDataSource(
     private val database: FemexFutDatabase
@@ -35,8 +30,8 @@ class PlayerLocalDataSource(
             .map { list -> list.map { it.toDomain() } }
     }
 
-    fun observeByTenant(tenantId: String): Flow<List<Player>> {
-        return queries.getPlayersByTenant(tenantId)
+    fun observeByOwnerL1(ownerL1Id: String): Flow<List<Player>> {
+        return queries.getPlayersByOwnerL1(ownerL1Id)
             .asFlow()
             .mapToList(Dispatchers.IO)
             .map { list -> list.map { it.toDomain() } }
@@ -53,7 +48,7 @@ class PlayerLocalDataSource(
         val now = Clock.System.now().toString()
         queries.insertPlayer(
             id = player.id,
-            tenant_id = player.tenantId,
+            owner_l1_id = player.ownerL1Id,
             team_id = player.teamId,
             name = player.name,
             jersey_number = player.jerseyNumber?.toLong(),
@@ -61,7 +56,6 @@ class PlayerLocalDataSource(
             birth_date = player.birthDate,
             photo_url = player.photoUrl,
             curp = player.curp,
-            is_active = if (player.isActive) 1L else 0L,
             created_at = now,
             updated_at = now,
             sync_version = player.syncVersion,
@@ -82,7 +76,6 @@ class PlayerLocalDataSource(
             birth_date = player.birthDate,
             photo_url = player.photoUrl,
             curp = player.curp,
-            is_active = if (player.isActive) 1L else 0L,
             updated_at = now,
             sync_version = player.syncVersion + 1,
             last_modified_at = now,
@@ -108,7 +101,7 @@ class PlayerLocalDataSource(
 private fun com.femexfut.db.PlayerEntity.toDomain(): Player {
     return Player(
         id = id,
-        tenantId = tenant_id,
+        ownerL1Id = owner_l1_id,
         teamId = team_id,
         name = name,
         jerseyNumber = jersey_number?.toInt(),
@@ -116,7 +109,6 @@ private fun com.femexfut.db.PlayerEntity.toDomain(): Player {
         birthDate = birth_date,
         photoUrl = photo_url,
         curp = curp,
-        isActive = is_active == 1L,
         syncVersion = sync_version,
         syncStatus = try { SyncStatus.valueOf(sync_status) } catch (_: Exception) { SyncStatus.SYNCED },
         isDeleted = is_deleted == 1L

@@ -41,13 +41,28 @@ fun Application.module() {
     val fixtureService = FixtureService()
     val syncService = SyncService()
 
+    // D-5: cédula notification stack (email + PDF)
+    val emailService = EmailServiceFactory.fromEnv()
+    val pdfGenerationService = PdfGenerationService()
+    val cedulaNotificationService = CedulaNotificationService(emailService, pdfGenerationService)
+    val suspensionService = PlayerSuspensionService()
+    val refereeSheetService = RefereeSheetService(suspensionService, pdfGenerationService, cedulaNotificationService)
+
     routing {
         route("/api/v1") {
             authRoutes()
+            organizationRoutes()
+            userRoutes()
             teamRoutes()
             playerRoutes()
             tournamentRoutes()
             matchRoutes()
+            matchRefereeRoutes()
+            teamStaffRoutes()
+            matchLineupRoutes()
+            refereeSheetRoutes(refereeSheetService, pdfGenerationService)
+            playerSuspensionRoutes(suspensionService)
+            emailLogRoutes()
             syncRoutes(syncService)
             dashboardRoutes(dashboardService)
             fixtureRoutes(fixtureService)

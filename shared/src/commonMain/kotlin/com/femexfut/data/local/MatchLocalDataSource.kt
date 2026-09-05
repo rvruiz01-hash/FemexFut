@@ -13,27 +13,19 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 
 /**
- * Local cache for Match backed by SQLDelight.
- *
- * Phase 1 (current): NOT wired into the active MatchRepository. Kept for
- * reference and to preserve the offline-first infrastructure (sync columns,
- * queries) that Phase 2 will activate.
- *
- * Phase 2 (planned): MatchRepositoryImpl will combine this with MatchApi
- * to provide offline-first reads (observe local), queued writes
- * (insert local PENDING + enqueue), and reactive UI updates when the
- * SyncManager pulls server changes.
+ * Cache local de Match. Adaptado al schema nuevo: owner_l1_id (renombrado),
+ * sin referee_id (los árbitros viven en la pivote match_referees).
  */
 class MatchLocalDataSource(
     private val database: FemexFutDatabase
 ) {
     private val queries get() = database.matchQueries
 
-    fun observeMatches(tenantId: String, tournamentId: String? = null): Flow<List<Match>> {
+    fun observeMatches(ownerL1Id: String, tournamentId: String? = null): Flow<List<Match>> {
         val query = if (tournamentId != null) {
             queries.getMatchesByTournament(tournamentId)
         } else {
-            queries.getMatchesByTenant(tenantId)
+            queries.getMatchesByOwnerL1(ownerL1Id)
         }
         return query.asFlow().mapToList(Dispatchers.IO).map { list -> list.map { it.toDomain() } }
     }
@@ -56,11 +48,10 @@ class MatchLocalDataSource(
         val now = Clock.System.now().toString()
         queries.insertMatch(
             id = match.id,
-            tenant_id = match.tenantId,
+            owner_l1_id = match.ownerL1Id,
             tournament_id = match.tournamentId,
             home_team_id = match.homeTeamId,
             away_team_id = match.awayTeamId,
-            referee_id = match.refereeId,
             venue_id = match.venueId,
             match_date = match.matchDate,
             home_score = match.homeScore.toLong(),
@@ -130,11 +121,10 @@ class MatchLocalDataSource(
 
 private fun com.femexfut.db.MatchEntity.toDomain(): Match = Match(
     id = id,
-    tenantId = tenant_id,
+    ownerL1Id = owner_l1_id,
     tournamentId = tournament_id,
     homeTeamId = home_team_id,
     awayTeamId = away_team_id,
-    refereeId = referee_id,
     venueId = venue_id,
     matchDate = match_date,
     homeScore = home_score.toInt(),

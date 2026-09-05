@@ -9,9 +9,9 @@ import java.util.UUID
 
 class MatchService {
 
-    fun getMatches(tenantId: UUID, tournamentId: UUID? = null, matchday: Int? = null): List<MatchResponse> = transaction {
+    fun getMatches(ownerL1Id: UUID, tournamentId: UUID? = null, matchday: Int? = null): List<MatchResponse> = transaction {
         val query = Matches.selectAll().where {
-            (Matches.tenantId eq tenantId) and (Matches.isDeleted eq false)
+            (Matches.ownerL1Id eq ownerL1Id) and (Matches.isDeleted eq false)
         }
         if (tournamentId != null) {
             query.andWhere { Matches.tournamentId eq tournamentId }
@@ -22,15 +22,15 @@ class MatchService {
         query.orderBy(Matches.matchDate, SortOrder.DESC).map { it.toMatchResponse() }
     }
 
-    fun getMatchCount(tenantId: UUID): Long = transaction {
+    fun getMatchCount(ownerL1Id: UUID): Long = transaction {
         Matches.selectAll()
-            .where { (Matches.tenantId eq tenantId) and (Matches.isDeleted eq false) }
+            .where { (Matches.ownerL1Id eq ownerL1Id) and (Matches.isDeleted eq false) }
             .count()
     }
 
-    fun getModifiedSince(tenantId: UUID, version: Long): List<MatchResponse> = transaction {
+    fun getModifiedSince(ownerL1Id: UUID, version: Long): List<MatchResponse> = transaction {
         Matches.selectAll()
-            .where { (Matches.tenantId eq tenantId) and (Matches.syncVersion greater version) }
+            .where { (Matches.ownerL1Id eq ownerL1Id) and (Matches.syncVersion greater version) }
             .map { it.toMatchResponse() }
     }
 }
@@ -38,11 +38,10 @@ class MatchService {
 private fun ResultRow.toMatchResponse(): MatchResponse {
     return MatchResponse(
         id = this[Matches.id].toString(),
-        tenantId = this[Matches.tenantId].toString(),
+        ownerL1Id = this[Matches.ownerL1Id].toString(),
         tournamentId = this[Matches.tournamentId].toString(),
         homeTeamId = this[Matches.homeTeamId].toString(),
         awayTeamId = this[Matches.awayTeamId].toString(),
-        refereeId = this[Matches.refereeId]?.toString(),
         venueId = this[Matches.venueId]?.toString(),
         matchDate = this[Matches.matchDate].toString(),
         homeScore = this[Matches.homeScore],

@@ -68,8 +68,9 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                     }
 
-                    // Warn SUPER_ADMIN they can't use this app (logged in but no tenant)
-                    if (state.isAuthenticated && state.tenantId == null) {
+                    // Si está autenticado pero no es SUPER_ADMIN y no tiene ownerL1Id,
+                    // no puede usar la app (no pertenece a ninguna liga).
+                    if (state.isAuthenticated && state.ownerL1Id == null && state.userRole != "SUPER_ADMIN") {
                         Text(
                             text = "Este usuario no pertenece a ninguna liga. La app requiere un usuario asociado a una liga.",
                             color = MaterialTheme.colorScheme.error,

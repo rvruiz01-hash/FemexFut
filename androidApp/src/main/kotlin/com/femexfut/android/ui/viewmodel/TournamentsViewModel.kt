@@ -17,12 +17,16 @@ data class TournamentsUiState(
     val error: String? = null,
     val showCreateDialog: Boolean = false,
     val tournamentToEdit: Tournament? = null,
-    val deleteTargetId: String? = null
+    val deleteTargetId: String? = null,
+    // Generate Fixtures: id en curso (para mostrar "Generando..." en esa card),
+    // y mensaje de éxito tras completar (para snackbar).
+    val generatingId: String? = null,
+    val fixturesGeneratedMessage: String? = null
 )
 
 class TournamentsViewModel(
     private val tournamentRepository: TournamentRepository,
-    private val tenantId: String
+    private val ownerL1Id: String
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TournamentsUiState(isLoading = true))
@@ -34,7 +38,7 @@ class TournamentsViewModel(
 
     private fun loadTournaments() {
         viewModelScope.launch {
-            tournamentRepository.getTournaments(tenantId)
+            tournamentRepository.getTournaments(ownerL1Id)
                 .catch { e ->
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
@@ -55,7 +59,13 @@ class TournamentsViewModel(
         name: String,
         format: TournamentFormat,
         startDate: String? = null,
-        endDate: String? = null
+        endDate: String? = null,
+        startersPerTeam: Int? = 11,
+        substitutions: String = "3",
+        periodMinutes: Int = 45,
+        substitutesCount: Int? = 7,
+        requiresBackupGoalkeeper: Boolean = true,
+        minStaffCount: Int = 1
     ) {
         viewModelScope.launch {
             try {
@@ -63,7 +73,13 @@ class TournamentsViewModel(
                     name = name,
                     format = format,
                     startDate = startDate,
-                    endDate = endDate
+                    endDate = endDate,
+                    startersPerTeam = startersPerTeam,
+                    substitutions = substitutions,
+                    periodMinutes = periodMinutes,
+                    substitutesCount = substitutesCount,
+                    requiresBackupGoalkeeper = requiresBackupGoalkeeper,
+                    minStaffCount = minStaffCount
                 )
                 _uiState.value = _uiState.value.copy(showCreateDialog = false)
             } catch (e: Exception) {
@@ -82,11 +98,31 @@ class TournamentsViewModel(
         }
     }
 
-    fun submitEdit(name: String, format: TournamentFormat) {
+    fun submitEdit(
+        name: String,
+        format: TournamentFormat,
+        startersPerTeam: Int? = null,
+        substitutions: String? = null,
+        periodMinutes: Int? = null,
+        substitutesCount: Int? = null,
+        requiresBackupGoalkeeper: Boolean? = null,
+        minStaffCount: Int? = null
+    ) {
         val tournament = _uiState.value.tournamentToEdit ?: return
         viewModelScope.launch {
             try {
-                tournamentRepository.updateTournament(tournament.copy(name = name, format = format))
+                tournamentRepository.updateTournament(
+                    tournament.copy(
+                        name = name,
+                        format = format,
+                        startersPerTeam = startersPerTeam ?: tournament.startersPerTeam,
+                        substitutions = substitutions ?: tournament.substitutions,
+                        periodMinutes = periodMinutes ?: tournament.periodMinutes,
+                        substitutesCount = substitutesCount,
+                        requiresBackupGoalkeeper = requiresBackupGoalkeeper ?: tournament.requiresBackupGoalkeeper,
+                        minStaffCount = minStaffCount ?: tournament.minStaffCount
+                    )
+                )
                 _uiState.value = _uiState.value.copy(tournamentToEdit = null)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(error = e.message)
@@ -120,6 +156,50 @@ class TournamentsViewModel(
         _uiState.value = _uiState.value.copy(
             showCreateDialog = !_uiState.value.showCreateDialog
         )
+    }
+
+    /**
+     * Genera fixtures pidiendo override explícito de los 3 valores
+     * (titulares / sustituciones / duración por tiempo). Pensado para el
+     * modal "Generar Jornadas" donde el user los define forzosamente.
+     */
+    fun generateFixtures(
+        tournamentId: String,
+        startersPerTeam: Int?,
+        substitutions: String,
+        periodMinutes: Int,
+        substitutesCount: Int? = null,
+        requiresBackupGoalkeeper: Boolean? = null,
+        minStaffCount: Int? = null
+    ) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(generatingId = tournamentId, error = null)
+            try {
+                val count = tournamentRepository.generateFixtures(
+                    tournamentId = tournamentId,
+                    doubleRound = true,
+                    startersPerTeam = startersPerTeam,
+                    substitutions = substitutions,
+                    periodMinutes = periodMinutes,
+                    substitutesCount = substitutesCount,
+                    requiresBackupGoalkeeper = requiresBackupGoalkeeper,
+                    minStaffCount = minStaffCount
+                )
+                _uiState.value = _uiState.value.copy(
+                    generatingId = null,
+                    fixturesGeneratedMessage = "Se generaron $count partidos"
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    generatingId = null,
+                    error = e.message ?: "Error al generar jornadas"
+                )
+            }
+        }
+    }
+
+    fun consumeFixturesMessage() {
+        _uiState.value = _uiState.value.copy(fixturesGeneratedMessage = null)
     }
 
     fun clearError() {

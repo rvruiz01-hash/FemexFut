@@ -23,16 +23,35 @@ data class MatchesUiState(
     val isRefreshing: Boolean = false,
     val error: String? = null,
     val showCreateDialog: Boolean = false,
-    val selectedTournamentId: String? = null,
     val matchToEdit: Match? = null,
-    val deleteTargetId: String? = null
-)
+    val deleteTargetId: String? = null,
+    // Filtros client-side de la pantalla. null = "Todos".
+    val filterTournamentId: String? = null,
+    val filterMatchday: Int? = null,
+    val filterStatus: String? = null
+) {
+    /** Lista filtrada client-side por torneo + jornada + estado. */
+    val visibleMatches: List<Match>
+        get() = matches.filter {
+            (filterTournamentId == null || it.tournamentId == filterTournamentId) &&
+            (filterMatchday == null || it.matchday == filterMatchday) &&
+            (filterStatus == null || it.status.name == filterStatus)
+        }
+
+    /** Jornadas únicas (solo del torneo filtrado, si hay) — para el dropdown. */
+    val availableMatchdays: List<Int>
+        get() = matches
+            .filter { filterTournamentId == null || it.tournamentId == filterTournamentId }
+            .mapNotNull { it.matchday }
+            .distinct()
+            .sorted()
+}
 
 class MatchesViewModel(
     private val matchRepository: MatchRepository,
     private val tournamentRepository: TournamentRepository,
     private val teamRepository: TeamRepository,
-    private val tenantId: String
+    private val ownerL1Id: String
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MatchesUiState(isLoading = true))
@@ -46,8 +65,8 @@ class MatchesViewModel(
     private fun loadMatches() {
         viewModelScope.launch {
             matchRepository.getMatches(
-                tenantId = tenantId,
-                tournamentId = _uiState.value.selectedTournamentId
+                ownerL1Id = ownerL1Id,
+                tournamentId = null  // siempre traemos todos; filtros son client-side via visibleMatches
             )
                 .catch { e ->
                     _uiState.value = _uiState.value.copy(
@@ -68,14 +87,14 @@ class MatchesViewModel(
 
     private fun loadTournamentsAndTeams() {
         viewModelScope.launch {
-            tournamentRepository.getTournaments(tenantId)
+            tournamentRepository.getTournaments(ownerL1Id)
                 .catch { /* silently ignore — dialog will just show empty list */ }
                 .collect { tournaments ->
                     _uiState.value = _uiState.value.copy(tournaments = tournaments)
                 }
         }
         viewModelScope.launch {
-            teamRepository.getTeams(tenantId)
+            teamRepository.getTeams(ownerL1Id)
                 .catch { /* silently ignore */ }
                 .collect { teams ->
                     _uiState.value = _uiState.value.copy(teams = teams)
@@ -83,20 +102,18 @@ class MatchesViewModel(
         }
     }
 
-    fun filterByTournament(tournamentId: String?) {
-        _uiState.value = _uiState.value.copy(
-            selectedTournamentId = tournamentId,
-            isLoading = true
-        )
-        loadMatches()
-    }
-
     fun createMatch(
         tournamentId: String,
         homeTeamId: String,
         awayTeamId: String,
         matchDate: String,
-        matchday: Int?
+        matchday: Int,
+        startersPerTeam: Int? = null,
+        substitutions: String? = null,
+        periodMinutes: Int? = null,
+        substitutesCount: Int? = null,
+        requiresBackupGoalkeeper: Boolean? = null,
+        minStaffCount: Int? = null
     ) {
         viewModelScope.launch {
             try {
@@ -105,7 +122,13 @@ class MatchesViewModel(
                     homeTeamId = homeTeamId,
                     awayTeamId = awayTeamId,
                     matchDate = matchDate,
-                    matchday = matchday
+                    matchday = matchday,
+                    startersPerTeam = startersPerTeam,
+                    substitutions = substitutions,
+                    periodMinutes = periodMinutes,
+                    substitutesCount = substitutesCount,
+                    requiresBackupGoalkeeper = requiresBackupGoalkeeper,
+                    minStaffCount = minStaffCount
                 )
                 _uiState.value = _uiState.value.copy(showCreateDialog = false)
             } catch (e: Exception) {
@@ -128,6 +151,26 @@ class MatchesViewModel(
 
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    /** Filtros client-side. Cambiar torneo limpia jornada (si ya no aplica). */
+    fun filterByTournament(tournamentId: String?) {
+        _uiState.value = _uiState.value.copy(
+            filterTournamentId = tournamentId,
+            // Si la jornada actual no existe en el nuevo torneo, limpiarla.
+            filterMatchday = _uiState.value.filterMatchday?.takeIf { md ->
+                tournamentId == null ||
+                _uiState.value.matches.any { it.tournamentId == tournamentId && it.matchday == md }
+            }
+        )
+    }
+
+    fun filterByMatchday(matchday: Int?) {
+        _uiState.value = _uiState.value.copy(filterMatchday = matchday)
+    }
+
+    fun filterByStatus(status: String?) {
+        _uiState.value = _uiState.value.copy(filterStatus = status)
     }
 
     fun showEditDialog(match: Match) {
@@ -158,7 +201,39 @@ class MatchesViewModel(
         }
     }
 
-    fun submitEdit(matchDate: String, matchday: Int?, status: String, homeScore: Int, awayScore: Int) {
+    /**
+     * Carga rapida de resultado: usada por admin y por el arbitro asignado.
+     * No requiere que el match este abierto en el dialogo de edicion completo.
+     */
+    fun quickScore(match: Match, homeScore: Int, awayScore: Int) {
+        viewModelScope.launch {
+            try {
+                matchRepository.updateMatch(
+                    match.copy(
+                        status = com.femexfut.domain.entities.MatchStatus.FINISHED,
+                        homeScore = homeScore,
+                        awayScore = awayScore
+                    )
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = e.message)
+            }
+        }
+    }
+
+    fun submitEdit(
+        matchDate: String,
+        matchday: Int?,
+        status: String,
+        homeScore: Int,
+        awayScore: Int,
+        startersPerTeam: Int? = null,
+        substitutions: String? = null,
+        periodMinutes: Int? = null,
+        substitutesCount: Int? = null,
+        requiresBackupGoalkeeper: Boolean? = null,
+        minStaffCount: Int? = null
+    ) {
         val match = _uiState.value.matchToEdit ?: return
         viewModelScope.launch {
             try {
@@ -168,7 +243,13 @@ class MatchesViewModel(
                         matchday = matchday,
                         status = com.femexfut.domain.entities.MatchStatus.valueOf(status),
                         homeScore = homeScore,
-                        awayScore = awayScore
+                        awayScore = awayScore,
+                        startersPerTeam = startersPerTeam ?: match.startersPerTeam,
+                        substitutions = substitutions ?: match.substitutions,
+                        periodMinutes = periodMinutes ?: match.periodMinutes,
+                        substitutesCount = substitutesCount,
+                        requiresBackupGoalkeeper = requiresBackupGoalkeeper ?: match.requiresBackupGoalkeeper,
+                        minStaffCount = minStaffCount ?: match.minStaffCount
                     )
                 )
                 _uiState.value = _uiState.value.copy(matchToEdit = null)

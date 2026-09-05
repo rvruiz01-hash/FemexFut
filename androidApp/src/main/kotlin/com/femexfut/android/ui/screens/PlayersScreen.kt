@@ -21,26 +21,32 @@ import com.femexfut.android.ui.viewmodel.PlayersViewModel
 import com.femexfut.domain.entities.Player
 import com.femexfut.domain.entities.PlayerPosition
 import com.femexfut.domain.entities.Team
+import com.femexfut.domain.entities.Tournament
+
+private val PLAYER_MUTATE_ROLES = setOf("ADMIN_L1", "ADMIN_L2", "SUPER_ADMIN", "DT")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayersScreen(viewModel: PlayersViewModel) {
+fun PlayersScreen(viewModel: PlayersViewModel, userRole: String? = null) {
     val uiState by viewModel.uiState.collectAsState()
-    val canCreate = uiState.teams.isNotEmpty()
+    val canMutate = userRole in PLAYER_MUTATE_ROLES
+    val canCreate = canMutate && uiState.teams.isNotEmpty()
 
     Scaffold(
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    if (canCreate) viewModel.toggleCreateDialog()
-                },
-                containerColor = if (canCreate) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outline
+            if (canMutate) {
+                FloatingActionButton(
+                    onClick = {
+                        if (canCreate) viewModel.toggleCreateDialog()
+                    },
+                    containerColor = if (canCreate) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outline
+                    }
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Nuevo jugador")
                 }
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Nuevo jugador")
             }
         }
     ) { padding ->
@@ -77,8 +83,49 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Team filter chips
-            if (uiState.teams.isNotEmpty()) {
+            // Filtro por TORNEO. Cambiarlo se aplica al toque (client-side).
+            // Si el equipo actual no pertenece al torneo nuevo, se limpia.
+            if (uiState.tournaments.size > 1) {
+                Text(
+                    "Torneo",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = uiState.selectedTournamentId == null,
+                            onClick = { viewModel.filterByTournament(null) },
+                            label = { Text("Todos") }
+                        )
+                    }
+                    items(uiState.tournaments) { tournament ->
+                        FilterChip(
+                            selected = uiState.selectedTournamentId == tournament.id,
+                            onClick = { viewModel.filterByTournament(tournament.id) },
+                            label = { Text(tournament.name) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            // Filtro por EQUIPO (cascada del torneo seleccionado).
+            val teamsForChips = remember(uiState.teams, uiState.selectedTournamentId) {
+                if (uiState.selectedTournamentId == null) uiState.teams
+                else uiState.teams.filter { it.tournamentId == uiState.selectedTournamentId }
+            }
+            if (teamsForChips.isNotEmpty()) {
+                Text(
+                    "Equipo",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 4.dp)
@@ -90,7 +137,7 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
                             label = { Text("Todos") }
                         )
                     }
-                    items(uiState.teams) { team ->
+                    items(teamsForChips) { team ->
                         FilterChip(
                             selected = uiState.selectedTeamId == team.id,
                             onClick = { viewModel.filterByTeam(team.id) },
@@ -101,13 +148,15 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
+            // Aplicar filtros (cliente) a la lista que viene del backend.
+            val visiblePlayers = uiState.visiblePlayers
             when {
                 uiState.isLoading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
                 }
-                uiState.players.isEmpty() -> {
+                visiblePlayers.isEmpty() -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
@@ -117,17 +166,19 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
                                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
                             )
                             Spacer(modifier = Modifier.height(16.dp))
+                            // Mensaje contextual: si hay filtro activo decímoslo,
+                            // sino es la lista vacía global.
+                            val hasFilter = uiState.selectedTournamentId != null || uiState.selectedTeamId != null
                             Text(
-                                "No hay jugadores registrados",
+                                if (hasFilter) "No hay jugadores que coincidan con el filtro"
+                                else "No hay jugadores registrados",
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                if (canCreate) {
-                                    "Toca + para registrar tu primer jugador"
-                                } else {
-                                    "Crea un equipo primero para poder registrar jugadores"
-                                },
+                                if (hasFilter) "Cambiá el filtro o probá con \"Todos\""
+                                else if (canCreate) "Toca + para registrar tu primer jugador"
+                                else "Crea un equipo primero para poder registrar jugadores",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                             )
@@ -135,11 +186,15 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
                     }
                 }
                 else -> {
+                    val tournamentNameById = uiState.tournaments.associate { it.id to it.name }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(uiState.players) { player ->
+                        items(visiblePlayers) { player ->
+                            val team = uiState.teams.firstOrNull { it.id == player.teamId }
                             PlayerCard(
                                 player = player,
-                                teamName = uiState.teams.firstOrNull { it.id == player.teamId }?.name,
+                                teamName = team?.name,
+                                tournamentName = team?.tournamentId?.let { tournamentNameById[it] },
+                                canMutate = canMutate,
                                 onEdit = { viewModel.showEditDialog(player) },
                                 onDelete = { viewModel.showDeleteConfirm(player.id) }
                             )
@@ -152,6 +207,7 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
         if (uiState.showCreateDialog && canCreate) {
             CreatePlayerDialog(
                 teams = uiState.teams,
+                tournaments = uiState.tournaments,
                 preselectedTeamId = uiState.selectedTeamId,
                 onDismiss = { viewModel.toggleCreateDialog() },
                 onCreate = { name, teamId, position, jerseyNumber, curp ->
@@ -160,7 +216,7 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
             )
         }
 
-        uiState.playerToEdit?.let { player ->
+        uiState.playerToEdit?.takeIf { canMutate }?.let { player ->
             EditPlayerDialog(
                 player = player,
                 onDismiss = { viewModel.closeEditDialog() },
@@ -170,7 +226,7 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
             )
         }
 
-        if (uiState.deleteTargetId != null) {
+        if (uiState.deleteTargetId != null && canMutate) {
             AlertDialog(
                 onDismissRequest = { viewModel.closeDeleteConfirm() },
                 title = { Text("¿Eliminar jugador?") },
@@ -185,7 +241,14 @@ fun PlayersScreen(viewModel: PlayersViewModel) {
 }
 
 @Composable
-private fun PlayerCard(player: Player, teamName: String?, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun PlayerCard(
+    player: Player,
+    teamName: String?,
+    tournamentName: String?,
+    canMutate: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
     val positionLabel = when (player.position) {
         PlayerPosition.GK -> "Portero"
         PlayerPosition.DEF -> "Defensa"
@@ -228,12 +291,21 @@ private fun PlayerCard(player: Player, teamName: String?, onEdit: () -> Unit, on
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
+                tournamentName?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary)
-            }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+            if (canMutate) {
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }
@@ -284,6 +356,7 @@ private fun EditPlayerDialog(
 @Composable
 private fun CreatePlayerDialog(
     teams: List<Team>,
+    tournaments: List<Tournament>,
     preselectedTeamId: String?,
     onDismiss: () -> Unit,
     onCreate: (
@@ -296,12 +369,21 @@ private fun CreatePlayerDialog(
 ) {
     var name by remember { mutableStateOf("") }
     var jerseyNumber by remember { mutableStateOf("") }
-    var selectedTeamId by remember { mutableStateOf(preselectedTeamId ?: teams.firstOrNull()?.id) }
+    // Selección en dos pasos: torneo → equipo. Si hay un equipo preseleccionado
+    // (porque venimos del filtro), inferimos el torneo a partir de él.
+    val initialTeam = teams.firstOrNull { it.id == preselectedTeamId }
+    var selectedTournamentId by remember { mutableStateOf(initialTeam?.tournamentId) }
+    var selectedTeamId by remember { mutableStateOf(preselectedTeamId) }
     var selectedPosition by remember { mutableStateOf(PlayerPosition.MID) }
+    var tournamentMenuExpanded by remember { mutableStateOf(false) }
     var teamMenuExpanded by remember { mutableStateOf(false) }
     var curp by remember { mutableStateOf("") }
 
-    val selectedTeam = teams.firstOrNull { it.id == selectedTeamId }
+    val selectedTournament = tournaments.firstOrNull { it.id == selectedTournamentId }
+    val teamsForTournament = remember(selectedTournamentId, teams) {
+        if (selectedTournamentId == null) emptyList() else teams.filter { it.tournamentId == selectedTournamentId }
+    }
+    val selectedTeam = teamsForTournament.firstOrNull { it.id == selectedTeamId }
     val isValid = name.isNotBlank() && selectedTeamId != null
 
     AlertDialog(
@@ -318,15 +400,54 @@ private fun CreatePlayerDialog(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Team selector
+                // Selector de TORNEO (primero) — desambigua cuando un equipo
+                // está replicado en varios torneos.
                 ExposedDropdownMenuBox(
-                    expanded = teamMenuExpanded,
-                    onExpandedChange = { teamMenuExpanded = !teamMenuExpanded }
+                    expanded = tournamentMenuExpanded,
+                    onExpandedChange = { tournamentMenuExpanded = !tournamentMenuExpanded }
                 ) {
                     OutlinedTextField(
-                        value = selectedTeam?.name ?: "Selecciona un equipo",
+                        value = selectedTournament?.name ?: "Selecciona un torneo",
                         onValueChange = {},
                         readOnly = true,
+                        label = { Text("Torneo / Liga") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tournamentMenuExpanded) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = tournamentMenuExpanded,
+                        onDismissRequest = { tournamentMenuExpanded = false }
+                    ) {
+                        tournaments.forEach { t ->
+                            DropdownMenuItem(
+                                text = { Text(t.name) },
+                                onClick = {
+                                    if (selectedTournamentId != t.id) {
+                                        // cambiar torneo limpia el equipo elegido
+                                        selectedTeamId = null
+                                    }
+                                    selectedTournamentId = t.id
+                                    tournamentMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Selector de EQUIPO (filtrado por el torneo elegido)
+                ExposedDropdownMenuBox(
+                    expanded = teamMenuExpanded,
+                    onExpandedChange = {
+                        if (selectedTournamentId != null) teamMenuExpanded = !teamMenuExpanded
+                    }
+                ) {
+                    OutlinedTextField(
+                        value = selectedTeam?.name
+                            ?: if (selectedTournamentId == null) "Elegí torneo primero" else "Selecciona un equipo",
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = selectedTournamentId != null,
                         label = { Text("Equipo") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = teamMenuExpanded) },
                         modifier = Modifier.fillMaxWidth().menuAnchor()
@@ -335,7 +456,7 @@ private fun CreatePlayerDialog(
                         expanded = teamMenuExpanded,
                         onDismissRequest = { teamMenuExpanded = false }
                     ) {
-                        teams.forEach { team ->
+                        teamsForTournament.forEach { team ->
                             DropdownMenuItem(
                                 text = { Text(team.name) },
                                 onClick = {
