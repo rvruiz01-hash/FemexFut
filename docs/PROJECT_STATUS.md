@@ -73,7 +73,15 @@ Plan de 8 pasos top-down. Verificado en código el 2026-09-04:
 
 - `AuthService.kt:30` — `TODO(FASE-2): tighten authorization`. El endpoint de registro está abierto a propósito para poder bootstrapear el primer usuario, pero eso significa que **hoy cualquiera podría pegarle a `/auth/register`** sin restricción. Hay que cerrarlo antes de producción (se relaciona con el checklist de `SECURITY.md`).
 - `OrganizationService.deleteCascade` usa `exec("DELETE WHERE id = '$id'")` con interpolación de string (UUID validado antes, pero el patrón es frágil). Ya está anotado en `SECURITY.md` como pendiente de refactor a Exposed DSL.
-- No hay `README.md` en la raíz del repo. Con tres personas o más tocando esto, o si alguien nuevo se suma, va a hacer falta.
+- ✅ (resuelto 2026-11-28) Faltaba `README.md`: ahora existen `README.md`, `CLAUDE.md`, `docs/ONBOARDING_COLABORADOR.md` y `docs/SESSION_LOG.md`.
+- **Tests del backend no corren** (verificado por lectura 2026-11-28, no ejecutado): `application-test.conf` usa H2 pero `backend/build.gradle.kts` no tiene la dependencia, y los tests aún citan `tenant` (esquema previo a los roles).
+- **CI** (`.github/workflows/build.yml`): la rama principal se renombró a `main` (2026-11-28) y el workflow corre `:backend:build -x test` porque los tests no funcionan. Quitar `-x test` al arreglarlos.
+- **URL del backend hardcodeada**: Android `10.0.2.2:8080` (`shared/.../network/ApiClient.kt:15`), iOS `localhost:8080`. Falta hacerla configurable por entorno.
+- **Credenciales de desarrollo en el repo**: JWT secret por defecto (`application.conf`), password de DB (`application.conf`, `docker-compose.yml`), pgAdmin `admin/admin`, y la contraseña del super admin en un comentario de `V1__initial_schema.sql`. Aceptable solo en repo **privado** y solo en desarrollo; rotar antes de producción.
+- ✅ (resuelto 2026-11-28) `gradlew` estaba en git sin bit de ejecución (fallaba en macOS/Linux); ya lo tiene.
+- **Discrepancia diseño vs. código (por verificar):** `ARCHITECTURE_ROLES.md` pide que eliminar un torneo borre en cascada equipos, jugadores, partidos y cédulas. La ruta actual (`TournamentRoutes.kt:109`) solo hace *soft delete* del torneo (`isDeleted = true`). Hay que comprobar qué ven las demás pantallas de equipos/partidos de un torneo borrado y decidir si se implementa la cascada.
+- **PDFs de cédulas en disco local** (`data/pdfs/<id>.pdf`, `PdfGenerationService.kt`); el bloque `storage` (R2) de `application.conf` no lo lee ningún código. Para producción, mover a almacenamiento externo.
+- Brecha de paridad: la web no tiene botón para **generar calendario** (`POST /tournaments/{id}/generate-fixtures` existe y Android lo usa).
 - El `.docx` original quedó desactualizado y probablemente genera confusión si alguien lo lee sin saber que existe este archivo — considerar agregarle una nota de una línea al inicio ("ver docs/PROJECT_STATUS.md para el estado actual") o directamente archivarlo.
 
 ---
@@ -83,7 +91,7 @@ Plan de 8 pasos top-down. Verificado en código el 2026-09-04:
 Confirmadas por el usuario el 2026-09-04:
 
 - **Offline-first pausado**: la app requiere conexión a internet para funcionar hoy. El objetivo original ("árbitros cargando resultados sin señal en la cancha") no está resuelto, pero es una prioridad bajada a propósito para ganar velocidad de desarrollo, no un olvido.
-- **iOS pausado**: no se retoma por ahora. Foco en Android + Web. Cuando se retome, la recomendación técnica es consumir el módulo `shared` real vía Kotlin/Native (como estaba planeado originalmente) en vez de seguir duplicando lógica en Swift puro — cuanto más se espere, más caro sale migrar lo que ya se escribió a mano.
+- **iOS pausado** (actualizado 2026-11-28: lo retomará el colaborador que tiene Mac; plan, caminos A/B y riesgos en `docs/ONBOARDING_COLABORADOR.md §7`, camino aún por decidir): hasta entonces no se toca. Foco en Android + Web. Cuando se retome, la recomendación técnica es consumir el módulo `shared` real vía Kotlin/Native (como estaba planeado originalmente) en vez de seguir duplicando lógica en Swift puro — cuanto más se espere, más caro sale migrar lo que ya se escribió a mano.
 
 ---
 
