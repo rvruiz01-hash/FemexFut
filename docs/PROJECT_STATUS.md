@@ -129,6 +129,6 @@ No hay nada "a medias" en el sentido de roto o inconsistente — lo que hay son 
 
 ## 8. Higiene de proceso — para que esto no se repita
 
-- Commitear con frecuencia razonable (no hace falta perfección, con que no pasen meses alcanza). El 2026-09-04 se rescataron 4 meses de trabajo sin commitear en la rama `wip/session-snapshot-2026-09-04` — revisar si ya se mergeó a `master` o si sigue pendiente de reorganizar.
+- Commitear con frecuencia razonable (no hace falta perfección, con que no pasen meses alcanza). El 2026-09-04 se rescataron 4 meses de trabajo sin commitear en la rama `wip/session-snapshot-2026-09-04`. **Actualizado 2026-11-28**: ya se fusionó; la rama principal pasó a llamarse `main` y contiene todo. La rama `wip/session-snapshot-2026-09-04` apunta al mismo commit y se puede borrar.
 - Cualquier decisión de arquitectura o cambio de rumbo → anotarla en este archivo o en uno nuevo dentro de `docs/`, con fecha.
 - Si se instala Engram en algún momento, mantener este archivo igual — es más portable (viaja con el repo, no con la cuenta de IA).
