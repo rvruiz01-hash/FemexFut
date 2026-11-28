@@ -1,0 +1,14 @@
+# Normaliza fin de línea: el repo guarda LF, cada sistema usa el suyo al hacer checkout.
+# Necesario porque el proyecto se edita desde Windows (CRLF) y macOS (LF).
+* text=auto
+
+# El wrapper de Gradle en macOS/Linux falla si gradlew tiene CRLF.
+gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+
+# Binarios: que git no intente convertirlos.
+*.jar binary
+*.docx binary
+*.png binary
+*.jpg binary

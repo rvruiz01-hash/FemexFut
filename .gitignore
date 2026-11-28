@@ -68,3 +68,7 @@ docker-data/
 
 # Kotlin build cache
 .kotlin/
+
+# Archivos generados en desarrollo (PDFs de cédulas: backend/data/pdfs)
+data/pdfs/
+backend/data/
